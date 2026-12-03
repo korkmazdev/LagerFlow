@@ -34,7 +34,7 @@ public class ProductsController(ProductService products, StockHistoryService his
         Ok(await products.GetAsync(id, ct));
 
     [HttpPost]
-    [Authorize(Policy = Policies.AdminOnly)]
+    [Authorize(Policy = Policies.CatalogManage)]
     public async Task<ActionResult<ProductDto>> Create(
         CreateProductRequest req, IValidator<CreateProductRequest> validator, CancellationToken ct)
     {
@@ -44,7 +44,7 @@ public class ProductsController(ProductService products, StockHistoryService his
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Policy = Policies.AdminOnly)]
+    [Authorize(Policy = Policies.CatalogManage)]
     public async Task<ActionResult<ProductDto>> Update(
         Guid id, UpdateProductRequest req, IValidator<UpdateProductRequest> validator, CancellationToken ct)
     {
@@ -53,7 +53,7 @@ public class ProductsController(ProductService products, StockHistoryService his
     }
 
     [HttpGet("{id:guid}/movements")]
-    [Authorize(Policy = Policies.AdminOnly)]
+    [Authorize(Policy = Policies.StockManage)]
     public async Task<ActionResult<IReadOnlyList<StockMovementDto>>> Movements(
         Guid id, [FromQuery] int take = 50, CancellationToken ct = default) =>
         Ok(await history.GetAsync(id, take, ct));
@@ -61,7 +61,7 @@ public class ProductsController(ProductService products, StockHistoryService his
     public record RestockRequest(int Quantity);
 
     [HttpPost("{id:guid}/restock")]
-    [Authorize(Policy = Policies.AdminOnly)]
+    [Authorize(Policy = Policies.StockManage)]
     public async Task<ActionResult<ProductDto>> Restock(Guid id, RestockRequest req, CancellationToken ct) =>
         Ok(await products.RestockAsync(id, req.Quantity, ct));
 }
