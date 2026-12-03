@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.OData;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OData.ModelBuilder;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 
 namespace LagerFlow.Api.Extensions;
 
@@ -118,12 +118,10 @@ public static class ServiceExtensions
                 BearerFormat = "JWT",
                 Description = "Paste the access token from /api/auth/login"
             });
-            c.AddSecurityRequirement(new OpenApiSecurityRequirement
+            // Microsoft.OpenApi 2.x: requirements point at the scheme through a reference object
+            c.AddSecurityRequirement(doc => new OpenApiSecurityRequirement
             {
-                [new OpenApiSecurityScheme
-                {
-                    Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
-                }] = []
+                [new OpenApiSecuritySchemeReference("Bearer", doc)] = []
             });
         });
         return services;

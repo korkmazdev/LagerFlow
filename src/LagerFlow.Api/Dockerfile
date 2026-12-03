@@ -1,5 +1,5 @@
 # Build from the repo root:  docker build -f src/LagerFlow.Api/Dockerfile .
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # copy project files first so the restore layer is cached between builds
@@ -12,7 +12,7 @@ RUN dotnet restore src/LagerFlow.Api/LagerFlow.Api.csproj
 COPY src/ src/
 RUN dotnet publish src/LagerFlow.Api/LagerFlow.Api.csproj -c Release -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
 # run as the non-root user that ships with the .NET images

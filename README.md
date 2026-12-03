@@ -1,6 +1,6 @@
 # LagerFlow
 
-Order and inventory API with an ERP integration worker, built with .NET 9.
+Order and inventory API with an ERP integration worker, built with .NET 10.
 
 I built this to practice the kind of backend work I do day to day (APIs, OData,
 system integration, keeping data consistent in production) in a C#/.NET stack
@@ -8,7 +8,7 @@ end to end: from domain model to Docker and CI.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
-**Tech stack:** C# · .NET 9 · ASP.NET Core Web API · EF Core · SQL Server · OData · JWT ·
+**Tech stack:** C# · .NET 10 · ASP.NET Core Web API · EF Core · SQL Server · OData · JWT ·
 FluentValidation · Serilog · Polly (Http.Resilience) · xUnit · Testcontainers · Angular 22 · TypeScript ·
 Docker · nginx · GitHub Actions
 
@@ -89,7 +89,7 @@ errors that don't leak internals.
 
 ## Running it
 
-Requirements: Docker. (.NET 9 SDK if you want to run outside Docker or run the tests.)
+Requirements: Docker. (.NET 10 SDK if you want to run outside Docker or run the tests.)
 
 ```bash
 cp .env.example .env        # then change the values

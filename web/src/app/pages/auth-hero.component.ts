@@ -22,7 +22,7 @@ import { IconComponent } from '../core/icon.component';
       </ul>
     </div>
 
-    <small>Demo-projekt · .NET 9 + Angular</small>
+    <small>Demo-projekt · .NET 10 + Angular</small>
   `,
 })
 export class AuthHeroComponent {}
