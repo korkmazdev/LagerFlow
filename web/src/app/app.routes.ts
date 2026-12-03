@@ -9,6 +9,7 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: 'products', loadComponent: () => import('./pages/products.component').then(m => m.ProductsComponent) },
+      { path: 'orders/new', loadComponent: () => import('./pages/new-order.component').then(m => m.NewOrderComponent) },
       { path: 'orders', loadComponent: () => import('./pages/orders.component').then(m => m.OrdersComponent) },
       { path: '', pathMatch: 'full', redirectTo: 'products' },
     ],

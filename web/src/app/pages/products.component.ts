@@ -6,6 +6,7 @@ import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
 import { Product } from '../core/models';
+import { ProductFormComponent, RestockComponent } from './product-dialogs.component';
 
 interface ODataResponse<T> {
   '@odata.count'?: number;
@@ -17,13 +18,18 @@ const METER_FULL = 60; // stock level that fills the bar completely
 
 @Component({
   selector: 'app-products',
-  imports: [FormsModule, CurrencyPipe, DecimalPipe, IconComponent],
+  imports: [FormsModule, CurrencyPipe, DecimalPipe, IconComponent, ProductFormComponent, RestockComponent],
   template: `
     <div class="page-head">
       <div>
         <h1>Produkter</h1>
         <p>Overblik over sortiment og lagerbeholdning.</p>
       </div>
+      @if (auth.isAdmin()) {
+        <div class="tools">
+          <button (click)="dialog.set({ kind: 'create' })"><app-icon name="plus" [size]="16" /> Nyt produkt</button>
+        </div>
+      }
     </div>
 
     <div class="stats">
@@ -86,7 +92,8 @@ const METER_FULL = 60; // stock level that fills the bar completely
               </td>
               @if (auth.isAdmin()) {
                 <td class="actions">
-                  <button class="ghost sm" (click)="restock(p)"><app-icon name="plus" [size]="14" /> 10 stk.</button>
+                  <button class="ghost sm" title="Rediger" (click)="dialog.set({ kind: 'edit', product: p })"><app-icon name="edit" [size]="14" /></button>
+                  <button class="ghost sm" (click)="dialog.set({ kind: 'restock', product: p })"><app-icon name="plus" [size]="14" /> Lager</button>
                 </td>
               }
             </tr>
@@ -96,6 +103,12 @@ const METER_FULL = 60; // stock level that fills the bar completely
         </tbody>
       </table>
     </div>
+
+    @switch (dialog()?.kind) {
+      @case ('create') { <app-product-form (saved)="afterSave()" (closed)="dialog.set(null)" /> }
+      @case ('edit') { <app-product-form [product]="dialog()!.product!" (saved)="afterSave()" (closed)="dialog.set(null)" /> }
+      @case ('restock') { <app-restock [product]="dialog()!.product!" (saved)="afterSave()" (closed)="dialog.set(null)" /> }
+    }
   `,
 })
 export class ProductsComponent implements OnInit {
@@ -154,14 +167,12 @@ export class ProductsComponent implements OnInit {
     });
   }
 
-  restock(p: Product) {
-    this.http.post<Product>(`/api/products/${p.id}/restock`, { quantity: 10 }).subscribe({
-      next: () => {
-        this.load();
-        this.loadAll();
-      },
-      error: err => this.error.set(errorMessage(err)),
-    });
+  dialog = signal<{ kind: 'create' | 'edit' | 'restock'; product?: Product } | null>(null);
+
+  afterSave() {
+    this.dialog.set(null);
+    this.load();
+    this.loadAll();
   }
 }
 

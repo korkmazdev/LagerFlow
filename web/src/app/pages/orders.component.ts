@@ -6,6 +6,8 @@ import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
 import { Order, OrderStatus, PagedResult } from '../core/models';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { OrderDetailComponent } from './order-detail.component';
 
 const LABELS: Record<OrderStatus, string> = {
   Pending: 'Afventer',
@@ -16,7 +18,7 @@ const LABELS: Record<OrderStatus, string> = {
 
 @Component({
   selector: 'app-orders',
-  imports: [CurrencyPipe, DatePipe, IconComponent],
+  imports: [CurrencyPipe, DatePipe, IconComponent, RouterLink, OrderDetailComponent],
   template: `
     <div class="page-head">
       <div>
@@ -25,8 +27,13 @@ const LABELS: Record<OrderStatus, string> = {
       </div>
       <div class="tools">
         <button class="ghost" (click)="refresh()"><app-icon name="refresh" [size]="16" /> Opdater</button>
+        <a routerLink="/orders/new"><button><app-icon name="plus" [size]="16" /> Ny ordre</button></a>
       </div>
     </div>
+
+    @if (justCreated()) {
+      <p class="success-msg"><app-icon name="check" [size]="16" /> Tak! Din ordre er modtaget, og varerne er reserveret.</p>
+    }
 
     <div class="stats">
       <div class="stat">
@@ -67,7 +74,7 @@ const LABELS: Record<OrderStatus, string> = {
         </thead>
         <tbody>
           @for (o of orders(); track o.id) {
-            <tr>
+            <tr class="clickable" (click)="selected.set(o.id)">
               <td>
                 <div class="cell-main">
                   <span class="source" [class.api]="o.source === 'Api'">{{ o.source === 'Erp' ? 'ERP' : 'Web' }}</span>
@@ -83,7 +90,7 @@ const LABELS: Record<OrderStatus, string> = {
               </td>
               <td class="num"><b>{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</b></td>
               <td><span class="badge" [attr.data-status]="o.status">{{ label(o.status) }}</span></td>
-              <td class="actions">
+              <td class="actions" (click)="$event.stopPropagation()">
                 @if (auth.isAdmin() && o.status === 'Pending') {
                   <button class="sm" (click)="act(o, 'confirm')"><app-icon name="check" [size]="14" /> Bekræft</button>
                 }
@@ -109,6 +116,10 @@ const LABELS: Record<OrderStatus, string> = {
         </div>
       </div>
     </div>
+
+    @if (selected(); as id) {
+      <app-order-detail [orderId]="id" (closed)="selected.set(null)" />
+    }
   `,
 })
 export class OrdersComponent implements OnInit {
@@ -126,6 +137,9 @@ export class OrdersComponent implements OnInit {
   counts = signal<Record<OrderStatus, number>>({ Pending: 0, Confirmed: 0, Shipped: 0, Cancelled: 0 });
   allCount = signal(0);
   error = signal('');
+
+  selected = signal<string | null>(null);
+  justCreated = signal(!!inject(ActivatedRoute).snapshot.queryParamMap.get('created'));
 
   label = (s: OrderStatus) => LABELS[s];
 
