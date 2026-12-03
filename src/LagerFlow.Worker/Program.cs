@@ -1,5 +1,7 @@
 using LagerFlow.Application;
+using LagerFlow.Application.Abstractions;
 using LagerFlow.Infrastructure;
+using LagerFlow.Worker;
 using LagerFlow.Worker.Erp;
 using Microsoft.Extensions.Options;
 
@@ -8,6 +10,8 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration);
+
+builder.Services.AddSingleton<ICurrentUser, WorkerCurrentUser>();
 
 builder.Services.AddOptions<ErpOptions>()
     .Bind(builder.Configuration.GetSection(ErpOptions.SectionName))

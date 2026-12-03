@@ -1,5 +1,7 @@
 using FluentValidation;
 using LagerFlow.Application.Auth;
+using LagerFlow.Application.Dashboard;
+using LagerFlow.Application.Integration;
 using LagerFlow.Application.Orders;
 using LagerFlow.Application.Products;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +15,9 @@ public static class DependencyInjection
         services.AddScoped<ProductService>();
         services.AddScoped<OrderService>();
         services.AddScoped<AuthService>();
+        services.AddScoped<StockHistoryService>();
+        services.AddScoped<DashboardService>();
+        services.AddScoped<FailedImportService>();
         services.AddSingleton(TimeProvider.System);
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
         return services;

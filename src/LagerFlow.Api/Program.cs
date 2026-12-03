@@ -1,5 +1,7 @@
 using LagerFlow.Api.Extensions;
 using LagerFlow.Api.Middleware;
+using LagerFlow.Api.Security;
+using LagerFlow.Application.Abstractions;
 using LagerFlow.Application;
 using LagerFlow.Infrastructure;
 using LagerFlow.Infrastructure.Persistence;
@@ -27,6 +29,9 @@ builder.Services
     .AddRateLimits(builder.Configuration)
     .AddCorsPolicy(builder.Configuration)
     .AddSwaggerWithJwt();
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();

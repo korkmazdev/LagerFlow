@@ -1,0 +1,130 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using LagerFlow.Application.Dashboard;
+using LagerFlow.Application.Integration;
+using LagerFlow.Application.Orders;
+using LagerFlow.Application.Products;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LagerFlow.IntegrationTests;
+
+[Collection(nameof(ApiCollection))]
+public class BackofficeTests(ApiFactory factory)
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static async Task<ProductDto> CreateProductAsync(HttpClient admin, int stock)
+    {
+        var sku = $"B-{Guid.NewGuid().ToString("N")[..8]}";
+        var res = await admin.PostAsJsonAsync("/api/products", new CreateProductRequest(sku, "Backoffice test", 50m, stock));
+        res.EnsureSuccessStatusCode();
+        return (await res.Content.ReadFromJsonAsync<ProductDto>())!;
+    }
+
+    private static object OrderOf(string sku, int qty) => new { lines = new[] { new { sku, quantity = qty } } };
+
+    [Fact]
+    public async Task Stock_history_records_who_did_what()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 10);
+        var (user, email) = await factory.CreateUserClientAsync();
+
+        var order = (await (await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 3)))
+            .Content.ReadFromJsonAsync<OrderDto>(Json))!;
+        (await admin.PostAsJsonAsync($"/api/products/{product.Id}/restock", new { quantity = 7 })).EnsureSuccessStatusCode();
+
+        var history = (await admin.GetFromJsonAsync<List<StockMovementDto>>($"/api/products/{product.Id}/movements"))!;
+
+        // newest first
+        Assert.Equal(["Restock", "OrderReserved", "Initial"], history.Select(h => h.Reason));
+        Assert.Equal([7, -3, 10], history.Select(h => h.Change));
+        Assert.Equal(14, history[0].StockAfter);
+        Assert.Equal(email, history[1].CreatedBy);
+        Assert.Equal(order.Id, history[1].OrderId);
+        Assert.Equal(ApiFactory.AdminEmail, history[0].CreatedBy);
+    }
+
+    [Fact]
+    public async Task Normal_users_cannot_see_stock_history_or_dashboard()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 1);
+        var (user, _) = await factory.CreateUserClientAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync($"/api/products/{product.Id}/movements")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync("/api/dashboard")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync("/api/integration/failed-imports")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Order_stats_only_count_the_users_own_orders()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 10);
+        var (user, _) = await factory.CreateUserClientAsync();
+
+        await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 1));
+        var second = (await (await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 1)))
+            .Content.ReadFromJsonAsync<OrderDto>(Json))!;
+        await user.PostAsync($"/api/orders/{second.Id}/cancel", null);
+
+        var mine = (await user.GetFromJsonAsync<OrderStatsDto>("/api/orders/stats"))!;
+        var all = (await admin.GetFromJsonAsync<OrderStatsDto>("/api/orders/stats"))!;
+
+        Assert.Equal(new OrderStatsDto(2, 1, 0, 0, 1), mine);
+        Assert.True(all.Total >= mine.Total);
+    }
+
+    [Fact]
+    public async Task Dashboard_returns_seven_days_and_low_stock()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 2);
+
+        var dash = (await admin.GetFromJsonAsync<DashboardDto>("/api/dashboard", Json))!;
+
+        Assert.Equal(7, dash.Last7Days.Count);
+        Assert.Contains(dash.LowStock, p => p.Id == product.Id);
+    }
+
+    [Fact]
+    public async Task Failed_erp_import_can_be_retried_after_restocking()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 1);
+        var externalId = $"ERP-T{Guid.NewGuid().ToString("N")[..6]}";
+
+        // simulate what the worker does when an order is rejected
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<FailedImportService>().RecordAsync(
+                externalId,
+                new CreateOrderRequest("erp-kunde@example.dk", [new OrderLineRequest(product.Sku, 3)]),
+                "Not enough stock", CancellationToken.None);
+        }
+
+        var failure = (await admin.GetFromJsonAsync<List<FailedImportDto>>("/api/integration/failed-imports", Json))!
+            .Single(f => f.ExternalId == externalId);
+
+        // still not enough stock -> stays open, attempt counted
+        var first = await (await admin.PostAsync($"/api/integration/failed-imports/{failure.Id}/retry", null))
+            .Content.ReadFromJsonAsync<RetryResult>(Json);
+        Assert.False(first!.Imported);
+
+        (await admin.PostAsJsonAsync($"/api/products/{product.Id}/restock", new { quantity = 5 })).EnsureSuccessStatusCode();
+
+        var second = await (await admin.PostAsync($"/api/integration/failed-imports/{failure.Id}/retry", null))
+            .Content.ReadFromJsonAsync<RetryResult>(Json);
+        Assert.True(second!.Imported);
+        Assert.Equal(externalId, second.Order!.ExternalId);
+
+        var open = (await admin.GetFromJsonAsync<List<FailedImportDto>>("/api/integration/failed-imports", Json))!;
+        Assert.DoesNotContain(open, f => f.Id == failure.Id);
+
+        // resolved -> can't be retried again
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await admin.PostAsync($"/api/integration/failed-imports/{failure.Id}/retry", null)).StatusCode);
+    }
+}

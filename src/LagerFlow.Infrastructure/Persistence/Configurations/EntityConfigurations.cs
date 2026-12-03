@@ -1,3 +1,4 @@
+using LagerFlow.Domain.Integration;
 using LagerFlow.Domain.Orders;
 using LagerFlow.Domain.Products;
 using LagerFlow.Domain.Users;
@@ -19,6 +20,7 @@ internal class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         // last line of defence if the domain check is ever bypassed
         b.ToTable(t => t.HasCheckConstraint("CK_Products_Stock_NonNegative", "[StockQuantity] >= 0"));
+        b.Navigation(p => p.Movements).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 
@@ -63,5 +65,34 @@ internal class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         b.HasIndex(u => u.Email).IsUnique();
         b.Property(u => u.PasswordHash).IsRequired();
         b.Property(u => u.Role).HasMaxLength(20).IsRequired();
+    }
+}
+
+internal class StockMovementConfiguration : IEntityTypeConfiguration<StockMovement>
+{
+    public void Configure(EntityTypeBuilder<StockMovement> b)
+    {
+        b.HasKey(m => m.Id);
+        b.Property(m => m.Id).UseIdentityColumn();
+        b.Property(m => m.Reason).HasConversion<string>().HasMaxLength(20);
+        b.Property(m => m.CreatedBy).HasMaxLength(256);
+        b.HasOne<Product>().WithMany(p => p.Movements).HasForeignKey(m => m.ProductId).OnDelete(DeleteBehavior.Restrict);
+
+        // history is always read per product, newest first
+        b.HasIndex(m => new { m.ProductId, m.Id });
+    }
+}
+
+internal class FailedErpImportConfiguration : IEntityTypeConfiguration<FailedErpImport>
+{
+    public void Configure(EntityTypeBuilder<FailedErpImport> b)
+    {
+        b.HasKey(f => f.Id);
+        b.Property(f => f.ExternalId).HasMaxLength(64).IsRequired();
+        b.HasIndex(f => f.ExternalId).IsUnique();
+        b.Property(f => f.Reason).HasMaxLength(1000);
+        b.Property(f => f.Resolution).HasConversion<string>().HasMaxLength(20);
+        b.Ignore(f => f.IsOpen);
+        b.HasIndex(f => f.ResolvedAtUtc);
     }
 }

@@ -69,6 +69,6 @@ public class OrderTests
     [InlineData(-3)]
     public void Reserve_rejects_non_positive_quantity(int qty)
     {
-        Assert.Throws<DomainException>(() => Keyboard().Reserve(qty));
+        Assert.Throws<DomainException>(() => Keyboard().Reserve(qty, Guid.NewGuid()));
     }
 }

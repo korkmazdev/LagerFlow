@@ -1,3 +1,4 @@
+using LagerFlow.Domain.Integration;
 using LagerFlow.Domain.Orders;
 using LagerFlow.Domain.Products;
 using LagerFlow.Domain.Users;
@@ -14,6 +15,8 @@ public interface IAppDbContext
     DbSet<Product> Products { get; }
     DbSet<Order> Orders { get; }
     DbSet<AppUser> Users { get; }
+    DbSet<StockMovement> StockMovements { get; }
+    DbSet<FailedErpImport> FailedErpImports { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

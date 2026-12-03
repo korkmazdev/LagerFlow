@@ -1,6 +1,7 @@
 using FluentValidation;
 using LagerFlow.Api.Extensions;
 using LagerFlow.Application.Common;
+using LagerFlow.Application.Dashboard;
 using LagerFlow.Application.Orders;
 using LagerFlow.Domain.Orders;
 using LagerFlow.Domain.Users;
@@ -11,7 +12,7 @@ namespace LagerFlow.Api.Controllers;
 
 [ApiController]
 [Route("api/orders")]
-public class OrdersController(OrderService orders) : ControllerBase
+public class OrdersController(OrderService orders, DashboardService dashboard) : ControllerBase
 {
     private bool IsAdmin => User.IsInRole(Roles.Admin);
 
@@ -29,6 +30,11 @@ public class OrdersController(OrderService orders) : ControllerBase
         var email = IsAdmin ? null : CurrentEmail;
         return Ok(await orders.ListAsync(email, status, page, pageSize, ct));
     }
+
+    /// <summary>Order counts per status - all orders for admins, own orders for users.</summary>
+    [HttpGet("stats")]
+    public async Task<ActionResult<OrderStatsDto>> Stats(CancellationToken ct) =>
+        Ok(await dashboard.GetOrderStatsAsync(IsAdmin ? null : CurrentEmail, ct));
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<OrderDto>> Get(Guid id, CancellationToken ct) =>

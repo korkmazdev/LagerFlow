@@ -129,7 +129,7 @@ public class OrderService(IAppDbContext db)
         var productIds = order.Lines.Select(l => l.ProductId).ToList();
         var products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         foreach (var line in order.Lines)
-            products[line.ProductId].Release(line.Quantity);
+            products[line.ProductId].Release(line.Quantity, order.Id);
 
         await SaveHandlingConcurrencyAsync(ct);
         return ToDto(order);

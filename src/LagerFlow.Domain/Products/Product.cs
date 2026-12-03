@@ -4,6 +4,8 @@ namespace LagerFlow.Domain.Products;
 
 public class Product
 {
+    private readonly List<StockMovement> _movements = [];
+
     public Guid Id { get; private set; } = Guid.NewGuid();
     public string Sku { get; private set; } = null!;
     public string Name { get; private set; } = null!;
@@ -13,6 +15,12 @@ public class Product
     // Used by EF Core as a concurrency token. Two orders reserving the last
     // items at the same time should not both succeed.
     public byte[] RowVersion { get; private set; } = [];
+
+    // Every change to StockQuantity goes through a method below that also
+    // appends a movement, so the history always adds up to the current stock.
+    // Note: this collection is normally NOT loaded - EF still inserts new items
+    // added to it, we just never read the whole history through the product.
+    public IReadOnlyCollection<StockMovement> Movements => _movements;
 
     private Product() { } // EF
 
@@ -26,6 +34,8 @@ public class Product
         Rename(name);
         Price = price;
         StockQuantity = initialStock;
+
+        if (initialStock > 0) Record(initialStock, StockMovementReason.Initial, null);
     }
 
     public void Rename(string name)
@@ -44,16 +54,25 @@ public class Product
     {
         if (quantity <= 0) throw new DomainException("Restock quantity must be positive.");
         StockQuantity += quantity;
+        Record(quantity, StockMovementReason.Restock, null);
     }
 
-    public void Reserve(int quantity)
+    public void Reserve(int quantity, Guid orderId)
     {
         if (quantity <= 0) throw new DomainException("Quantity must be positive.");
         if (quantity > StockQuantity)
             throw new DomainException($"Not enough stock for {Sku}. Requested {quantity}, available {StockQuantity}.");
 
         StockQuantity -= quantity;
+        Record(-quantity, StockMovementReason.OrderReserved, orderId);
     }
 
-    public void Release(int quantity) => StockQuantity += quantity;
+    public void Release(int quantity, Guid orderId)
+    {
+        StockQuantity += quantity;
+        Record(quantity, StockMovementReason.OrderCancelled, orderId);
+    }
+
+    private void Record(int change, StockMovementReason reason, Guid? orderId) =>
+        _movements.Add(new StockMovement(Id, change, StockQuantity, reason, orderId));
 }

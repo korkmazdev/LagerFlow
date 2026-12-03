@@ -49,7 +49,7 @@ public class Order
     {
         if (Status != OrderStatus.Pending) throw new DomainException("Only pending orders can be changed.");
 
-        product.Reserve(quantity);
+        product.Reserve(quantity, Id);
 
         // Price is copied on purpose - changing the product price later
         // must not change what the customer already agreed to pay.

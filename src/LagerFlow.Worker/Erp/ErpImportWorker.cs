@@ -1,4 +1,5 @@
 using LagerFlow.Application.Common;
+using LagerFlow.Application.Integration;
 using LagerFlow.Application.Orders;
 using LagerFlow.Domain.Common;
 using LagerFlow.Domain.Orders;
@@ -56,21 +57,25 @@ public class ErpImportWorker(
             // leave tracked entities behind that break the next one
             using var scope = scopeFactory.CreateScope();
             var orders = scope.ServiceProvider.GetRequiredService<OrderService>();
+            var request = new CreateOrderRequest(
+                erpOrder.CustomerEmail,
+                erpOrder.Lines.Select(l => new OrderLineRequest(l.Sku, l.Quantity)).ToList());
 
             try
             {
-                var request = new CreateOrderRequest(
-                    erpOrder.CustomerEmail,
-                    erpOrder.Lines.Select(l => new OrderLineRequest(l.Sku, l.Quantity)).ToList());
-
                 var order = await orders.CreateAsync(request, OrderSource.Erp, erpOrder.OrderNumber, ct);
                 logger.LogInformation("Imported ERP order {OrderNumber} as {OrderId}", erpOrder.OrderNumber, order.Id);
             }
             catch (DomainException ex)
             {
-                // e.g. out of stock / unknown SKU. Retrying won't help.
-                // TODO: send these to a dead-letter table so someone can look at them.
-                logger.LogError("Rejected ERP order {OrderNumber}: {Reason}", erpOrder.OrderNumber, ex.Message);
+                // e.g. out of stock / unknown SKU. Retrying right away won't help, so park it in the
+                // dead-letter table (an admin can retry it after restocking) and ack it below.
+                logger.LogWarning("Rejected ERP order {OrderNumber}: {Reason}", erpOrder.OrderNumber, ex.Message);
+
+                // fresh scope: the failed OrderService call may have left half-tracked entities behind
+                using var dlqScope = scopeFactory.CreateScope();
+                await dlqScope.ServiceProvider.GetRequiredService<FailedImportService>()
+                    .RecordAsync(erpOrder.OrderNumber, request, ex.Message, ct);
             }
             catch (ConflictException)
             {

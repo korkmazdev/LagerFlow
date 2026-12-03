@@ -4,6 +4,7 @@ using LagerFlow.Application.Products;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OData.Query;
+using Microsoft.AspNetCore.OData.Routing.Attributes;
 using Microsoft.AspNetCore.OData.Routing.Controllers;
 
 namespace LagerFlow.Api.Controllers;
@@ -21,9 +22,12 @@ public class ProductsODataController(ProductService products) : ODataController
     public IQueryable<ProductDto> Get() => products.Query();
 }
 
+// Without this, OData's naming convention also maps this controller (named
+// "Products", like the entity set) onto /odata/Products and steals the request.
+[ODataIgnored]
 [ApiController]
 [Route("api/products")]
-public class ProductsController(ProductService products) : ControllerBase
+public class ProductsController(ProductService products, StockHistoryService history) : ControllerBase
 {
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ProductDto>> Get(Guid id, CancellationToken ct) =>
@@ -47,6 +51,12 @@ public class ProductsController(ProductService products) : ControllerBase
         await validator.ValidateAndThrowAsync(req, ct);
         return Ok(await products.UpdateAsync(id, req, ct));
     }
+
+    [HttpGet("{id:guid}/movements")]
+    [Authorize(Policy = Policies.AdminOnly)]
+    public async Task<ActionResult<IReadOnlyList<StockMovementDto>>> Movements(
+        Guid id, [FromQuery] int take = 50, CancellationToken ct = default) =>
+        Ok(await history.GetAsync(id, take, ct));
 
     public record RestockRequest(int Quantity);
 
