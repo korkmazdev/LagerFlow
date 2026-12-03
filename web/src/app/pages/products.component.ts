@@ -26,7 +26,7 @@ const METER_FULL = 60; // stock level that fills the bar completely
         <h1>Produkter</h1>
         <p>Overblik over sortiment og lagerbeholdning.</p>
       </div>
-      @if (auth.isAdmin()) {
+      @if (auth.can('catalog.manage')) {
         <div class="tools">
           <button (click)="dialog.set({ kind: 'create' })"><app-icon name="plus" [size]="16" /> Nyt produkt</button>
         </div>
@@ -74,7 +74,7 @@ const METER_FULL = 60; // stock level that fills the bar completely
             <th>SKU</th>
             <th class="num">Pris</th>
             <th class="num">Beholdning</th>
-            @if (auth.isAdmin()) { <th></th> }
+            @if (auth.can('stock.manage')) { <th></th> }
           </tr>
         </thead>
         <tbody>
@@ -91,10 +91,12 @@ const METER_FULL = 60; // stock level that fills the bar completely
                   <b>{{ p.stockQuantity }}</b>
                 </div>
               </td>
-              @if (auth.isAdmin()) {
+              @if (auth.can('stock.manage')) {
                 <td class="actions">
  <button class="ghost sm" title="Lagerhistorik" (click)="dialog.set({ kind: 'history', product: p })"><app-icon name="history" [size]="14" /></button>
-                  <button class="ghost sm" title="Rediger" (click)="dialog.set({ kind: 'edit', product: p })"><app-icon name="edit" [size]="14" /></button>
+                  @if (auth.can('catalog.manage')) {
+                    <button class="ghost sm" title="Rediger" (click)="dialog.set({ kind: 'edit', product: p })"><app-icon name="edit" [size]="14" /></button>
+                  }
                   <button class="ghost sm" (click)="dialog.set({ kind: 'restock', product: p })"><app-icon name="plus" [size]="14" /> Lager</button>
                 </td>
               }

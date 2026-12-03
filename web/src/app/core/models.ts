@@ -1,10 +1,49 @@
 // Mirrors the DTOs in LagerFlow.Application. Kept by hand - for a bigger
 // project I'd generate these from the OpenAPI spec instead.
 
+export type Role = 'Admin' | 'Warehouse' | 'User';
+
+// mirrors LagerFlow.Domain.Users.Permissions
+export type Permission =
+  | 'catalog.manage' | 'stock.manage' | 'orders.process'
+  | 'dashboard.view' | 'integration.manage' | 'users.manage';
+
 export interface AuthResponse {
   accessToken: string;
   expiresAtUtc: string;
-  role: 'Admin' | 'User';
+  email: string;
+  role: Role;
+  permissions: Permission[];
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  role: Role;
+  permissions: Permission[];
+  createdAtUtc: string;
+  activeSessions: number;
+}
+
+export interface AppUser {
+  id: string;
+  email: string;
+  role: Role;
+  isDisabled: boolean;
+  isLockedOut: boolean;
+  createdAtUtc: string;
+  lastLoginAtUtc: string | null;
+  activeSessions: number;
+}
+
+export interface SecurityEvent {
+  id: number;
+  type: string;
+  email: string | null;
+  actor: string | null;
+  ipAddress: string | null;
+  details: string | null;
+  createdAtUtc: string;
 }
 
 export interface Product {

@@ -22,7 +22,7 @@ const LABELS: Record<OrderStatus, string> = {
     <div class="page-head">
       <div>
         <h1>Ordrer</h1>
-        <p>{{ auth.isAdmin() ? 'Alle ordrer fra webshop og ERP.' : 'Dine ordrer.' }}</p>
+        <p>{{ auth.can('orders.process') ? 'Alle ordrer fra webshop og ERP.' : 'Dine ordrer.' }}</p>
       </div>
       <div class="tools">
         <button class="ghost" (click)="refresh()"><app-icon name="refresh" [size]="16" /> Opdater</button>
@@ -90,10 +90,10 @@ const LABELS: Record<OrderStatus, string> = {
               <td class="num"><b>{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</b></td>
               <td><span class="badge" [attr.data-status]="o.status">{{ label(o.status) }}</span></td>
               <td class="actions" (click)="$event.stopPropagation()">
-                @if (auth.isAdmin() && o.status === 'Pending') {
+                @if (auth.can('orders.process') && o.status === 'Pending') {
                   <button class="sm" (click)="act(o, 'confirm')"><app-icon name="check" [size]="14" /> Bekræft</button>
                 }
-                @if (auth.isAdmin() && o.status === 'Confirmed') {
+                @if (auth.can('orders.process') && o.status === 'Confirmed') {
                   <button class="sm success" (click)="act(o, 'ship')"><app-icon name="truck" [size]="14" /> Afsend</button>
                 }
                 @if (o.status === 'Pending' || o.status === 'Confirmed') {

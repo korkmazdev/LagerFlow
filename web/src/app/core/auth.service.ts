@@ -1,76 +1,83 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, tap } from 'rxjs';
-import { AuthResponse } from './models';
+import { catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
+import { AuthResponse, Permission } from './models';
 
-interface Session {
-  token: string;
-  expiresAt: number;
-  email: string;
-  role: string;
-}
-
-const STORAGE_KEY = 'lagerflow.session';
+// Required by the API on the cookie endpoints. A form post from another site
+// can't add custom headers, so this (plus SameSite=Strict) blocks CSRF.
+const CLIENT_HEADER = new HttpHeaders({ 'X-LagerFlow-Client': 'web' });
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private http = inject(HttpClient);
   private router = inject(Router);
 
-  // sessionStorage rather than localStorage: the token is gone when the tab
-  // closes. It is still readable by JS, so the real protection against token
-  // theft is not having XSS (Angular escapes bindings by default + CSP).
-  // An httpOnly cookie would be the next step up.
-  private session = signal<Session | null>(this.load());
+  // The access token lives in memory only - never in local/sessionStorage, so an
+  // XSS bug can't lift it from storage. A page reload loses it; restore() then gets
+  // a new one using the httpOnly refresh cookie, which JS can't read at all.
+  private session = signal<AuthResponse | null>(null);
+  private refreshing: Observable<boolean> | null = null;
 
   readonly email = computed(() => this.session()?.email ?? '');
   readonly role = computed(() => this.session()?.role ?? '');
-  readonly isAdmin = computed(() => this.role() === 'Admin');
-  readonly isLoggedIn = computed(() => {
-    const s = this.session();
-    return !!s && s.expiresAt > Date.now();
-  });
+  readonly permissions = computed(() => new Set(this.session()?.permissions ?? []));
+  readonly isLoggedIn = computed(() => this.session() !== null);
+  /** Admin + warehouse: people who work on the backoffice side rather than shop. */
+  readonly isStaff = computed(() => this.can('dashboard.view'));
 
   get token(): string | null {
-    return this.isLoggedIn() ? this.session()!.token : null;
+    return this.session()?.accessToken ?? null;
+  }
+
+  /** UX only - the API checks the same permission on every request. */
+  can(permission: Permission): boolean {
+    return this.permissions().has(permission);
   }
 
   login(email: string, password: string): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>('/api/auth/login', { email, password })
-      .pipe(tap(res => this.start(email, res)));
+    return this.http.post<AuthResponse>('/api/auth/login', { email, password }).pipe(tap(r => this.session.set(r)));
   }
 
-  // the API logs you in straight away after registering, so we get a token back here too
   register(email: string, password: string): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>('/api/auth/register', { email, password })
-      .pipe(tap(res => this.start(email, res)));
+    return this.http.post<AuthResponse>('/api/auth/register', { email, password }).pipe(tap(r => this.session.set(r)));
   }
 
-  private start(email: string, res: AuthResponse) {
-    const s: Session = {
-      token: res.accessToken,
-      expiresAt: new Date(res.expiresAtUtc).getTime(),
-      email: email.trim().toLowerCase(),
-      role: res.role,
-    };
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-    this.session.set(s);
+  /** Use the refresh cookie to get a new access token. Emits false if there is no valid session. */
+  refresh(): Observable<boolean> {
+    // several requests can hit a 401 at once - share one refresh call, otherwise the
+    // second call would present an already-rotated token and trip reuse detection
+    this.refreshing ??= this.http.post<AuthResponse>('/api/auth/refresh', null, { headers: CLIENT_HEADER }).pipe(
+      tap(r => this.session.set(r)),
+      map(() => true),
+      catchError(() => {
+        this.session.set(null);
+        return of(false);
+      }),
+      finalize(() => (this.refreshing = null)),
+      shareReplay(1),
+    );
+    return this.refreshing;
+  }
+
+  /** Called once at startup so a reload doesn't log you out. */
+  restore(): Observable<boolean> {
+    return this.refresh();
+  }
+
+  /** Swap in a fresh token after e.g. a password change. */
+  replace(res: AuthResponse) {
+    this.session.set(res);
   }
 
   logout(): void {
-    sessionStorage.removeItem(STORAGE_KEY);
-    this.session.set(null);
-    this.router.navigate(['/login']);
+    this.http.post('/api/auth/logout', null, { headers: CLIENT_HEADER }).subscribe({ error: () => {} });
+    this.clear();
   }
 
-  private load(): Session | null {
-    try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      const s = raw ? (JSON.parse(raw) as Session) : null;
-      return s && s.expiresAt > Date.now() ? s : null;
-    } catch {
-      return null;
-    }
+  /** Forget the session locally (server side already revoked it). */
+  clear(): void {
+    this.session.set(null);
+    this.router.navigate(['/login']);
   }
 }
