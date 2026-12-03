@@ -1,57 +1,113 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { forkJoin, map } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
+import { IconComponent } from '../core/icon.component';
 import { Order, OrderStatus, PagedResult } from '../core/models';
+
+const LABELS: Record<OrderStatus, string> = {
+  Pending: 'Afventer',
+  Confirmed: 'Bekræftet',
+  Shipped: 'Afsendt',
+  Cancelled: 'Annulleret',
+};
 
 @Component({
   selector: 'app-orders',
-  imports: [FormsModule, CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, IconComponent],
   template: `
-    <div class="toolbar">
-      <h2>Ordrer <small>({{ total() }})</small></h2>
-      <select [(ngModel)]="status" (ngModelChange)="page = 1; load()">
-        <option value="">Alle statusser</option>
-        @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
-      </select>
-      <button class="secondary" (click)="load()">Opdater</button>
+    <div class="page-head">
+      <div>
+        <h1>Ordrer</h1>
+        <p>{{ auth.isAdmin() ? 'Alle ordrer fra webshop og ERP.' : 'Dine ordrer.' }}</p>
+      </div>
+      <div class="tools">
+        <button class="ghost" (click)="refresh()"><app-icon name="refresh" [size]="16" /> Opdater</button>
+      </div>
     </div>
 
-    @if (error()) { <p class="error">{{ error() }}</p> }
+    <div class="stats">
+      <div class="stat">
+        <span class="ico amber"><app-icon name="clock" /></span>
+        <div><div class="label">Afventer</div><div class="value">{{ counts().Pending }}</div></div>
+      </div>
+      <div class="stat">
+        <span class="ico blue"><app-icon name="check" /></span>
+        <div><div class="label">Bekræftet</div><div class="value">{{ counts().Confirmed }}</div></div>
+      </div>
+      <div class="stat">
+        <span class="ico green"><app-icon name="truck" /></span>
+        <div><div class="label">Afsendt</div><div class="value">{{ counts().Shipped }}</div></div>
+      </div>
+      <div class="stat">
+        <span class="ico red"><app-icon name="x" /></span>
+        <div><div class="label">Annulleret</div><div class="value">{{ counts().Cancelled }}</div></div>
+      </div>
+    </div>
 
-    <table>
-      <thead>
-        <tr><th>Oprettet</th><th>Kunde</th><th>Kilde</th><th>Linjer</th><th class="num">Total</th><th>Status</th><th></th></tr>
-      </thead>
-      <tbody>
-        @for (o of orders(); track o.id) {
-          <tr>
-            <td>{{ o.createdAtUtc | date: 'dd.MM.yyyy HH:mm' }}</td>
-            <td>{{ o.customerEmail }}</td>
-            <td>{{ o.source }}@if (o.externalId) { <small class="muted"> {{ o.externalId }}</small> }</td>
-            <td>@for (l of o.lines; track l.sku) { <div>{{ l.quantity }} × {{ l.sku }}</div> }</td>
-            <td class="num">{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td>
-            <td><span class="badge" [attr.data-status]="o.status">{{ o.status }}</span></td>
-            <td class="actions">
-              @if (auth.isAdmin() && o.status === 'Pending') { <button (click)="act(o, 'confirm')">Bekræft</button> }
-              @if (auth.isAdmin() && o.status === 'Confirmed') { <button (click)="act(o, 'ship')">Afsend</button> }
-              @if (o.status === 'Pending' || o.status === 'Confirmed') {
-                <button class="danger" (click)="act(o, 'cancel')">Annuller</button>
-              }
-            </td>
-          </tr>
-        } @empty {
-          <tr><td colspan="7" class="muted">Ingen ordrer.</td></tr>
-        }
-      </tbody>
-    </table>
+    @if (error()) {
+      <p class="error"><app-icon name="alert" [size]="16" /> {{ error() }}</p>
+    }
 
-    <div class="pager">
-      <button class="secondary" [disabled]="page <= 1" (click)="page = page - 1; load()">‹ Forrige</button>
-      <span>Side {{ page }} af {{ pages() }}</span>
-      <button class="secondary" [disabled]="page >= pages()" (click)="page = page + 1; load()">Næste ›</button>
+    <div class="card">
+      <div class="card-head">
+        <div class="tabs">
+          <button [class.active]="status() === null" (click)="setStatus(null)">Alle<span class="count">{{ allCount() }}</span></button>
+          @for (s of statuses; track s) {
+            <button [class.active]="status() === s" (click)="setStatus(s)">{{ label(s) }}</button>
+          }
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>Ordre</th><th>Kunde</th><th>Varer</th><th class="num">Total</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>
+          @for (o of orders(); track o.id) {
+            <tr>
+              <td>
+                <div class="cell-main">
+                  <span class="source" [class.api]="o.source === 'Api'">{{ o.source === 'Erp' ? 'ERP' : 'Web' }}</span>
+                  {{ o.externalId ?? '#' + o.id.slice(0, 8) }}
+                </div>
+                <div class="cell-sub">{{ o.createdAtUtc + 'Z' | date: 'd. MMM yyyy, HH:mm' : undefined : 'da' }}</div>
+              </td>
+              <td>{{ o.customerEmail }}</td>
+              <td>
+                @for (l of o.lines; track l.sku) {
+                  <div><span class="muted">{{ l.quantity }}×</span> <span class="sku">{{ l.sku }}</span></div>
+                }
+              </td>
+              <td class="num"><b>{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</b></td>
+              <td><span class="badge" [attr.data-status]="o.status">{{ label(o.status) }}</span></td>
+              <td class="actions">
+                @if (auth.isAdmin() && o.status === 'Pending') {
+                  <button class="sm" (click)="act(o, 'confirm')"><app-icon name="check" [size]="14" /> Bekræft</button>
+                }
+                @if (auth.isAdmin() && o.status === 'Confirmed') {
+                  <button class="sm success" (click)="act(o, 'ship')"><app-icon name="truck" [size]="14" /> Afsend</button>
+                }
+                @if (o.status === 'Pending' || o.status === 'Confirmed') {
+                  <button class="sm danger" (click)="act(o, 'cancel')">Annuller</button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="6" class="empty">Ingen ordrer her endnu.</td></tr>
+          }
+        </tbody>
+      </table>
+
+      <div class="pager">
+        <span>Side {{ page() }} af {{ pages() }} · {{ total() }} ordrer</span>
+        <div>
+          <button class="ghost sm" [disabled]="page() <= 1" (click)="go(-1)">‹ Forrige</button>
+          <button class="ghost sm" [disabled]="page() >= pages()" (click)="go(1)">Næste ›</button>
+        </div>
+      </div>
     </div>
   `,
 })
@@ -60,22 +116,43 @@ export class OrdersComponent implements OnInit {
   protected auth = inject(AuthService);
 
   readonly statuses: OrderStatus[] = ['Pending', 'Confirmed', 'Shipped', 'Cancelled'];
-  private readonly pageSize = 15;
+  private readonly pageSize = 12;
 
   orders = signal<Order[]>([]);
   total = signal(0);
   pages = signal(1);
+  page = signal(1);
+  status = signal<OrderStatus | null>(null);
+  counts = signal<Record<OrderStatus, number>>({ Pending: 0, Confirmed: 0, Shipped: 0, Cancelled: 0 });
+  allCount = signal(0);
   error = signal('');
-  status: OrderStatus | '' = '';
-  page = 1;
+
+  label = (s: OrderStatus) => LABELS[s];
 
   ngOnInit() {
+    this.refresh();
+  }
+
+  refresh() {
+    this.load();
+    this.loadCounts();
+  }
+
+  setStatus(s: OrderStatus | null) {
+    this.status.set(s);
+    this.page.set(1);
+    this.load();
+  }
+
+  go(delta: number) {
+    this.page.update(p => p + delta);
     this.load();
   }
 
   load() {
-    let params = new HttpParams().set('page', this.page).set('pageSize', this.pageSize);
-    if (this.status) params = params.set('status', this.status);
+    let params = new HttpParams().set('page', this.page()).set('pageSize', this.pageSize);
+    const s = this.status();
+    if (s) params = params.set('status', s);
 
     this.http.get<PagedResult<Order>>('/api/orders', { params }).subscribe({
       next: res => {
@@ -88,12 +165,37 @@ export class OrdersComponent implements OnInit {
     });
   }
 
+  // The API has no "counts per status" endpoint, so ask for pageSize=1 per
+  // status and read totalCount. Five tiny queries - fine at this scale; with
+  // more traffic I'd add a dedicated summary endpoint.
+  private loadCounts() {
+    const count = (status?: OrderStatus) => {
+      let params = new HttpParams().set('pageSize', 1);
+      if (status) params = params.set('status', status);
+      return this.http.get<PagedResult<Order>>('/api/orders', { params }).pipe(map(r => r.totalCount));
+    };
+
+    forkJoin({
+      all: count(),
+      Pending: count('Pending'),
+      Confirmed: count('Confirmed'),
+      Shipped: count('Shipped'),
+      Cancelled: count('Cancelled'),
+    }).subscribe(({ all, ...byStatus }) => {
+      this.allCount.set(all);
+      this.counts.set(byStatus);
+    });
+  }
+
   act(order: Order, action: 'confirm' | 'ship' | 'cancel') {
     if (action === 'cancel' && !confirm('Annuller ordren? Varerne lægges tilbage på lager.')) return;
 
     this.http.post<Order>(`/api/orders/${order.id}/${action}`, null).subscribe({
-      // update the row in place instead of reloading the whole page
-      next: updated => this.orders.update(list => list.map(o => (o.id === updated.id ? updated : o))),
+      next: updated => {
+        // update the row in place instead of reloading the page
+        this.orders.update(list => list.map(o => (o.id === updated.id ? updated : o)));
+        this.loadCounts();
+      },
       error: err => this.error.set(errorMessage(err)),
     });
   }

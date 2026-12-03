@@ -1,9 +1,10 @@
-import { CurrencyPipe } from '@angular/common';
+import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
+import { IconComponent } from '../core/icon.component';
 import { Product } from '../core/models';
 
 interface ODataResponse<T> {
@@ -12,39 +13,89 @@ interface ODataResponse<T> {
 }
 
 const LOW_STOCK = 10;
+const METER_FULL = 60; // stock level that fills the bar completely
 
 @Component({
   selector: 'app-products',
-  imports: [FormsModule, CurrencyPipe],
+  imports: [FormsModule, CurrencyPipe, DecimalPipe, IconComponent],
   template: `
-    <div class="toolbar">
-      <h2>Produkter <small>({{ count() }})</small></h2>
-      <input placeholder="Søg på navn eller SKU" [(ngModel)]="search" (ngModelChange)="load()" />
-      <label class="inline"><input type="checkbox" [(ngModel)]="lowStockOnly" (ngModelChange)="load()" /> Kun lav beholdning</label>
+    <div class="page-head">
+      <div>
+        <h1>Produkter</h1>
+        <p>Overblik over sortiment og lagerbeholdning.</p>
+      </div>
     </div>
 
-    @if (error()) { <p class="error">{{ error() }}</p> }
+    <div class="stats">
+      <div class="stat">
+        <span class="ico indigo"><app-icon name="box" /></span>
+        <div><div class="label">Produkter</div><div class="value">{{ all().length }}</div></div>
+      </div>
+      <div class="stat">
+        <span class="ico blue"><app-icon name="layers" /></span>
+        <div><div class="label">Enheder på lager</div><div class="value">{{ totalUnits() | number: '1.0-0' : 'da' }}</div></div>
+      </div>
+      <div class="stat">
+        <span class="ico green"><app-icon name="coins" /></span>
+        <div><div class="label">Lagerværdi</div><div class="value">{{ stockValue() | currency: 'DKK' : 'symbol' : '1.0-0' : 'da' }}</div></div>
+      </div>
+      <div class="stat">
+        <span class="ico" [class.red]="lowCount() > 0" [class.green]="lowCount() === 0"><app-icon name="alert" /></span>
+        <div><div class="label">Lav beholdning</div><div class="value">{{ lowCount() }}</div></div>
+      </div>
+    </div>
 
-    <table>
-      <thead>
-        <tr><th>SKU</th><th>Navn</th><th class="num">Pris</th><th class="num">Lager</th>@if (auth.isAdmin()) {<th></th>}</tr>
-      </thead>
-      <tbody>
-        @for (p of products(); track p.id) {
+    @if (error()) {
+      <p class="error"><app-icon name="alert" [size]="16" /> {{ error() }}</p>
+    }
+
+    <div class="card">
+      <div class="card-head">
+        <div class="search">
+          <app-icon name="search" [size]="16" />
+          <input placeholder="Søg på navn eller SKU…" [(ngModel)]="search" (ngModelChange)="load()" />
+        </div>
+        <label class="check">
+          <input type="checkbox" [(ngModel)]="lowStockOnly" (ngModelChange)="load()" /> Kun lav beholdning
+        </label>
+      </div>
+
+      <table>
+        <thead>
           <tr>
-            <td><code>{{ p.sku }}</code></td>
-            <td>{{ p.name }}</td>
-            <td class="num">{{ p.price | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td>
-            <td class="num" [class.low]="p.stockQuantity < lowStock">{{ p.stockQuantity }}</td>
-            @if (auth.isAdmin()) {
-              <td class="actions"><button class="secondary" (click)="restock(p)">+10</button></td>
-            }
+            <th>Produkt</th>
+            <th>SKU</th>
+            <th class="num">Pris</th>
+            <th class="num">Beholdning</th>
+            @if (auth.isAdmin()) { <th></th> }
           </tr>
-        } @empty {
-          <tr><td colspan="5" class="muted">Ingen produkter fundet.</td></tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @for (p of products(); track p.id) {
+            <tr>
+              <td><div class="cell-main">{{ p.name }}</div></td>
+              <td><span class="sku">{{ p.sku }}</span></td>
+              <td class="num">{{ p.price | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td>
+              <td class="num">
+                <div class="stock" [class.low]="p.stockQuantity < lowStock">
+                  <div class="meter" [class.low]="p.stockQuantity < lowStock" [class.mid]="p.stockQuantity >= lowStock && p.stockQuantity < lowStock * 2">
+                    <span [style.width.%]="meter(p.stockQuantity)"></span>
+                  </div>
+                  <b>{{ p.stockQuantity }}</b>
+                </div>
+              </td>
+              @if (auth.isAdmin()) {
+                <td class="actions">
+                  <button class="ghost sm" (click)="restock(p)"><app-icon name="plus" [size]="14" /> 10 stk.</button>
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr><td colspan="5" class="empty">Ingen produkter matcher din søgning.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
   `,
 })
 export class ProductsComponent implements OnInit {
@@ -53,13 +104,21 @@ export class ProductsComponent implements OnInit {
 
   readonly lowStock = LOW_STOCK;
   products = signal<Product[]>([]);
-  count = signal(0);
+  all = signal<Product[]>([]); // unfiltered, for the stat cards
   error = signal('');
   search = '';
   lowStockOnly = false;
 
+  totalUnits = computed(() => this.all().reduce((sum, p) => sum + p.stockQuantity, 0));
+  stockValue = computed(() => this.all().reduce((sum, p) => sum + p.stockQuantity * p.price, 0));
+  lowCount = computed(() => this.all().filter(p => p.stockQuantity < LOW_STOCK).length);
+
   ngOnInit() {
     this.load();
+  }
+
+  meter(qty: number) {
+    return Math.max(4, Math.min(100, (qty / METER_FULL) * 100));
   }
 
   load() {
@@ -72,22 +131,35 @@ export class ProductsComponent implements OnInit {
     }
     if (this.lowStockOnly) filters.push(`StockQuantity lt ${LOW_STOCK}`);
 
-    let params = new HttpParams().set('$orderby', 'Name').set('$count', 'true');
+    let params = new HttpParams().set('$orderby', 'Name');
     if (filters.length) params = params.set('$filter', filters.join(' and '));
 
     this.http.get<ODataResponse<Product>>('/odata/Products', { params }).subscribe({
       next: res => {
-        this.products.set(res.value.map(normalize));
-        this.count.set(res['@odata.count'] ?? res.value.length);
+        const list = res.value.map(normalize);
+        this.products.set(list);
+        if (!filters.length) this.all.set(list);
         this.error.set('');
       },
       error: err => this.error.set(errorMessage(err)),
+    });
+
+    // stats should not change when the user filters, so fetch them unfiltered
+    if (filters.length && this.all().length === 0) this.loadAll();
+  }
+
+  private loadAll() {
+    this.http.get<ODataResponse<Product>>('/odata/Products').subscribe({
+      next: res => this.all.set(res.value.map(normalize)),
     });
   }
 
   restock(p: Product) {
     this.http.post<Product>(`/api/products/${p.id}/restock`, { quantity: 10 }).subscribe({
-      next: () => this.load(),
+      next: () => {
+        this.load();
+        this.loadAll();
+      },
       error: err => this.error.set(errorMessage(err)),
     });
   }

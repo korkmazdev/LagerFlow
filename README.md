@@ -23,7 +23,9 @@ Docker · nginx · GitHub Actions
 - **Dashboard** – Angular 22 frontend (in Danish): sign up / log in, browse stock and handle orders.
   New accounts always get the `User` role, admin actions are only shown to admins (and enforced by the API).
 
-  ![Products view](docs/images/dashboard-products.png)
+  | Login | Products |
+  |---|---|
+  | ![Login](docs/images/dashboard-login.png) | ![Products view](docs/images/dashboard-products.png) |
 
 - **ERP integration** – a background worker polls an external ERP for new orders and imports them.
   The ERP is unreliable on purpose (see `tools/LagerFlow.FakeErp`) to show retries and idempotency.

@@ -3,33 +3,45 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
+import { IconComponent } from '../core/icon.component';
+import { AuthHeroComponent } from './auth-hero.component';
 
 @Component({
   selector: 'app-register',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AuthHeroComponent, IconComponent],
   template: `
-    <form class="card login" (ngSubmit)="submit()">
-      <h1>Opret konto</h1>
-      <label>
-        E-mail
-        <input name="email" type="email" [(ngModel)]="email" required autocomplete="email" />
-      </label>
-      <label>
-        Adgangskode
-        <!-- same rule as the API (min 12 chars); the API is still the one that enforces it -->
-        <input name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password" />
-        <small class="muted">Mindst 12 tegn.</small>
-      </label>
-      <label>
-        Gentag adgangskode
-        <input name="confirm" type="password" [(ngModel)]="confirm" required autocomplete="new-password" />
-      </label>
-      @if (error()) {
-        <p class="error">{{ error() }}</p>
-      }
-      <button type="submit" [disabled]="busy()">{{ busy() ? 'Opretter…' : 'Opret konto' }}</button>
-      <p class="muted">Har du allerede en konto? <a routerLink="/login">Log ind</a></p>
-    </form>
+    <div class="auth">
+      <app-auth-hero />
+
+      <div class="auth-form">
+        <form (ngSubmit)="submit()">
+          <h1>Opret konto</h1>
+          <p class="lead">Det tager under et minut.</p>
+
+          @if (error()) {
+            <p class="error"><app-icon name="alert" [size]="16" /> {{ error() }}</p>
+          }
+
+          <label>
+            E-mail
+            <input name="email" type="email" [(ngModel)]="email" required autocomplete="email" placeholder="dig@firma.dk" />
+          </label>
+          <label>
+            Adgangskode
+            <!-- same rule as the API (min 12 chars); the API is still the one that enforces it -->
+            <input name="password" type="password" [(ngModel)]="password" required minlength="12" autocomplete="new-password" />
+            <span class="hint">Mindst 12 tegn. En sætning er nemmere at huske end et kodeord.</span>
+          </label>
+          <label>
+            Gentag adgangskode
+            <input name="confirm" type="password" [(ngModel)]="confirm" required autocomplete="new-password" />
+          </label>
+
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Opretter…' : 'Opret konto' }}</button>
+          <p class="switch">Har du allerede en konto? <a routerLink="/login">Log ind</a></p>
+        </form>
+      </div>
+    </div>
   `,
 })
 export class RegisterComponent {

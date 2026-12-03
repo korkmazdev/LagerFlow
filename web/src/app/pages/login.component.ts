@@ -3,27 +3,39 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
+import { IconComponent } from '../core/icon.component';
+import { AuthHeroComponent } from './auth-hero.component';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, AuthHeroComponent, IconComponent],
   template: `
-    <form class="card login" (ngSubmit)="submit()">
-      <h1>LagerFlow</h1>
-      <label>
-        E-mail
-        <input name="email" type="email" [(ngModel)]="email" required autocomplete="username" />
-      </label>
-      <label>
-        Adgangskode
-        <input name="password" type="password" [(ngModel)]="password" required autocomplete="current-password" />
-      </label>
-      @if (error()) {
-        <p class="error">{{ error() }}</p>
-      }
-      <button type="submit" [disabled]="busy()">{{ busy() ? 'Logger ind…' : 'Log ind' }}</button>
-      <p class="muted">Ny bruger? <a routerLink="/register">Opret konto</a></p>
-    </form>
+    <div class="auth">
+      <app-auth-hero />
+
+      <div class="auth-form">
+        <form (ngSubmit)="submit()">
+          <h1>Velkommen tilbage</h1>
+          <p class="lead">Log ind for at fortsætte.</p>
+
+          @if (error()) {
+            <p class="error"><app-icon name="alert" [size]="16" /> {{ error() }}</p>
+          }
+
+          <label>
+            E-mail
+            <input name="email" type="email" [(ngModel)]="email" required autocomplete="username" placeholder="dig@firma.dk" />
+          </label>
+          <label>
+            Adgangskode
+            <input name="password" type="password" [(ngModel)]="password" required autocomplete="current-password" placeholder="••••••••••••" />
+          </label>
+
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Logger ind…' : 'Log ind' }}</button>
+          <p class="switch">Ny bruger? <a routerLink="/register">Opret en konto</a></p>
+        </form>
+      </div>
+    </div>
   `,
 })
 export class LoginComponent {
