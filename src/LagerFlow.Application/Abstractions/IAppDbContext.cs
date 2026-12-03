@@ -17,6 +17,8 @@ public interface IAppDbContext
     DbSet<AppUser> Users { get; }
     DbSet<StockMovement> StockMovements { get; }
     DbSet<FailedErpImport> FailedErpImports { get; }
+    DbSet<RefreshToken> RefreshTokens { get; }
+    DbSet<SecurityEvent> SecurityEvents { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
