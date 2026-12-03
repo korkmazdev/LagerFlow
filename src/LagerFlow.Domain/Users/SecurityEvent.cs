@@ -13,7 +13,12 @@ public enum SecurityEventType
     RefreshTokenReuse = 8,     // possible token theft
     RoleChanged = 9,
     UserDisabled = 10,
-    UserEnabled = 11
+    UserEnabled = 11,
+    MfaEnabled = 12,
+    MfaDisabled = 13,
+    MfaFailed = 14,
+    RecoveryCodeUsed = 15,
+    MfaReset = 16              // an admin turned off someone else's 2FA (lost phone)
 }
 
 /// <summary>

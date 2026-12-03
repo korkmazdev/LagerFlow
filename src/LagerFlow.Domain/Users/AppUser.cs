@@ -38,6 +38,18 @@ public class AppUser
     public DateTime CreatedAtUtc { get; private set; } = DateTime.UtcNow;
     public DateTime? LastLoginAtUtc { get; private set; }
 
+    // --- two-factor (TOTP) ---
+    // The shared secret is stored encrypted with a key that is NOT in the database,
+    // so a leaked DB backup alone isn't enough to generate codes.
+    public bool MfaEnabled { get; private set; }
+    public string? TotpSecretEncrypted { get; private set; }
+
+    /// <summary>Secret from a setup that hasn't been confirmed with a code yet.</summary>
+    public string? PendingTotpSecretEncrypted { get; private set; }
+
+    /// <summary>Last 30 s time step a code was accepted for - a code can only be used once.</summary>
+    public long? LastTotpStep { get; private set; }
+
     private AppUser() { } // EF
 
     public AppUser(string email, string passwordHash, string role)
@@ -76,6 +88,41 @@ public class AppUser
     {
         if (!Roles.IsValid(role)) throw new DomainException($"Unknown role '{role}'.");
         Role = role;
+    }
+
+    public void BeginMfaSetup(string encryptedSecret)
+    {
+        if (MfaEnabled) throw new DomainException("Two-factor authentication is already enabled.");
+        PendingTotpSecretEncrypted = encryptedSecret;
+    }
+
+    /// <summary>Called after the user proved (with a valid code) that their app has the pending secret.</summary>
+    public void ConfirmMfaSetup(long acceptedStep)
+    {
+        if (PendingTotpSecretEncrypted is null) throw new DomainException("Start the two-factor setup first.");
+        TotpSecretEncrypted = PendingTotpSecretEncrypted;
+        PendingTotpSecretEncrypted = null;
+        MfaEnabled = true;
+        LastTotpStep = acceptedStep;
+    }
+
+    public void DisableMfa()
+    {
+        MfaEnabled = false;
+        TotpSecretEncrypted = null;
+        PendingTotpSecretEncrypted = null;
+        LastTotpStep = null;
+    }
+
+    /// <summary>
+    /// Replay protection: someone who shoulder-surfs or phishes a code can't use it
+    /// again within its 30-90 s validity window.
+    /// </summary>
+    public bool TryUseTotpStep(long step)
+    {
+        if (LastTotpStep is not null && step <= LastTotpStep) return false;
+        LastTotpStep = step;
+        return true;
     }
 
     public void Disable() => IsDisabled = true;
