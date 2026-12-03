@@ -1,0 +1,113 @@
+# LagerFlow
+
+Order and inventory API with an ERP integration worker, built with .NET 9.
+
+I built this to practice the kind of backend work I do day to day (APIs, OData,
+system integration, keeping data consistent in production) in a C#/.NET stack
+end to end: from domain model to Docker and CI.
+
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+
+## What it does
+
+- **Products / stock** – admins manage the catalogue, everyone can query it through OData
+  (`/odata/Products?$filter=StockQuantity lt 10&$orderby=Name`).
+- **Orders** – users place orders, stock is reserved immediately and released again on cancel.
+  An order goes `Pending → Confirmed → Shipped` (or `Cancelled`).
+- **ERP integration** – a background worker polls an external ERP for new orders and imports them.
+  The ERP is unreliable on purpose (see `tools/LagerFlow.FakeErp`) to show retries and idempotency.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client[Client / Swagger] -->|JWT| Api[LagerFlow.Api]
+    Api --> Db[(SQL Server)]
+    Worker[LagerFlow.Worker] -->|poll + ack, API key| Erp[ERP - FakeErp]
+    Worker --> Db
+```
+
+```
+src/
+  LagerFlow.Domain          entities + business rules, no dependencies
+  LagerFlow.Application     use cases (services), DTOs, validation
+  LagerFlow.Infrastructure  EF Core, SQL Server, JWT, password hashing
+  LagerFlow.Api             ASP.NET Core controllers, auth, OData, middleware
+  LagerFlow.Worker          ERP import background service
+tools/
+  LagerFlow.FakeErp         fake external system for local dev
+tests/
+  LagerFlow.UnitTests       domain rules
+  LagerFlow.IntegrationTests  full API against a real SQL Server (Testcontainers)
+```
+
+It's a modular monolith with a clean-architecture layout: dependencies point inwards and
+the domain doesn't know about EF or HTTP. The reasoning behind the bigger decisions is in
+[`docs/decisions`](docs/decisions).
+
+## Things I spent time on
+
+**Not overselling stock.** `Product` has a SQL Server `rowversion` used as a concurrency
+token. If two requests try to take the last item at the same time, one of them gets a
+`409 Conflict` instead of both succeeding. There's an integration test that fires
+10 parallel orders at a product with 3 in stock (`Concurrent_orders_never_oversell`).
+A check constraint (`StockQuantity >= 0`) backs this up in the database itself.
+
+**Importing ERP orders exactly once.** The ERP delivers *at least once*: it keeps sending an order
+until we acknowledge it. The ERP order number is stored as `ExternalId` with a unique index, and
+importing an order that already exists just returns the existing one. So a crash between
+"save" and "ack" can't create duplicates. HTTP calls go through
+`Microsoft.Extensions.Http.Resilience` (retry with backoff, timeout, circuit breaker).
+
+**Security.** See [SECURITY.md](SECURITY.md) for the full list. In short: JWT auth with every
+endpoint locked down by default, roles, per-user data access, rate limiting and lockout on login,
+PBKDF2 password hashing, input validation, security headers, no secrets in the repo, and
+errors that don't leak internals.
+
+## Running it
+
+Requirements: Docker. (.NET 9 SDK if you want to run outside Docker or run the tests.)
+
+```bash
+cp .env.example .env        # then change the values
+docker compose up --build
+```
+
+- Swagger: http://localhost:8080/swagger
+- Health: http://localhost:8080/health
+- Log in as the seeded admin: `admin@lagerflow.local` / the `ADMIN_PASSWORD` from `.env`,
+  then click *Authorize* in Swagger and paste the token.
+
+After ~20 seconds the worker starts importing orders from the fake ERP. `docker compose logs -f worker`
+shows the retries when the ERP returns 503.
+
+### Tests
+
+```bash
+dotnet test
+```
+
+The integration tests start SQL Server in a container, so Docker needs to be running.
+
+## API overview
+
+| Method | Route | Who |
+|---|---|---|
+| POST | `/api/auth/register` | anyone |
+| POST | `/api/auth/login` | anyone |
+| GET | `/odata/Products` | logged in |
+| GET | `/api/products/{id}` | logged in |
+| POST / PUT | `/api/products`, `/api/products/{id}` | admin |
+| POST | `/api/products/{id}/restock` | admin |
+| GET | `/api/orders` | own orders (admin: all) |
+| POST | `/api/orders` | logged in |
+| POST | `/api/orders/{id}/cancel` | owner or admin |
+| POST | `/api/orders/{id}/confirm`, `/ship` | admin |
+
+## What I'd do next
+
+- Refresh tokens (right now access tokens just expire after 30 min)
+- Dead-letter table for ERP orders that can't be imported (out of stock, unknown SKU) – there's a TODO in the worker
+- Outbox pattern if the API had to publish events to other systems
+- Small Angular dashboard on top of the API
+- Deploy to Azure (App Service + Azure SQL + Key Vault for secrets)

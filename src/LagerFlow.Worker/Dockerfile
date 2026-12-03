@@ -12,7 +12,8 @@ RUN dotnet restore src/LagerFlow.Worker/LagerFlow.Worker.csproj
 COPY src/ src/
 RUN dotnet publish src/LagerFlow.Worker/LagerFlow.Worker.csproj -c Release -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/runtime:9.0
+# aspnet (not runtime) because Infrastructure uses ASP.NET Core's PasswordHasher
+FROM mcr.microsoft.com/dotnet/aspnet:9.0
 WORKDIR /app
 COPY --from=build /app .
 # run as the non-root user that ships with the .NET images
