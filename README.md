@@ -8,6 +8,12 @@ end to end: from domain model to Docker and CI.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
+**Tech stack:** C# · .NET 9 · ASP.NET Core Web API · EF Core · SQL Server · OData · JWT ·
+FluentValidation · Serilog · Polly (Http.Resilience) · xUnit · Testcontainers · Angular 22 · TypeScript ·
+Docker · nginx · GitHub Actions
+
+![Orders view in the dashboard](docs/images/dashboard-orders.png)
+
 ## What it does
 
 - **Products / stock** – admins manage the catalogue, everyone can query it through OData
@@ -15,6 +21,9 @@ end to end: from domain model to Docker and CI.
 - **Orders** – users place orders, stock is reserved immediately and released again on cancel.
   An order goes `Pending → Confirmed → Shipped` (or `Cancelled`).
 - **Dashboard** – Angular 22 frontend (in Danish) for browsing stock and handling orders.
+
+  ![Products view](docs/images/dashboard-products.png)
+
 - **ERP integration** – a background worker polls an external ERP for new orders and imports them.
   The ERP is unreliable on purpose (see `tools/LagerFlow.FakeErp`) to show retries and idempotency.
 
