@@ -6,7 +6,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LagerFlow.Application.Products;
 
-public record ProductDto(Guid Id, string Sku, string Name, decimal Price, int StockQuantity);
+// Init properties instead of a positional record: OData builds $filter/$select
+// on top of Query(), and EF can only translate that through a member-init projection.
+public record ProductDto
+{
+    public Guid Id { get; init; }
+    public string Sku { get; init; } = null!;
+    public string Name { get; init; } = null!;
+    public decimal Price { get; init; }
+    public int StockQuantity { get; init; }
+}
 
 public record CreateProductRequest(string Sku, string Name, decimal Price, int InitialStock);
 
@@ -37,7 +46,10 @@ public class ProductService(IAppDbContext db)
 {
     public IQueryable<ProductDto> Query() =>
         db.Products.AsNoTracking()
-            .Select(p => new ProductDto(p.Id, p.Sku, p.Name, p.Price, p.StockQuantity));
+            .Select(p => new ProductDto
+            {
+                Id = p.Id, Sku = p.Sku, Name = p.Name, Price = p.Price, StockQuantity = p.StockQuantity
+            });
 
     public async Task<ProductDto> GetAsync(Guid id, CancellationToken ct)
     {
@@ -75,5 +87,8 @@ public class ProductService(IAppDbContext db)
         return ToDto(product);
     }
 
-    private static ProductDto ToDto(Product p) => new(p.Id, p.Sku, p.Name, p.Price, p.StockQuantity);
+    private static ProductDto ToDto(Product p) => new()
+    {
+        Id = p.Id, Sku = p.Sku, Name = p.Name, Price = p.Price, StockQuantity = p.StockQuantity
+    };
 }

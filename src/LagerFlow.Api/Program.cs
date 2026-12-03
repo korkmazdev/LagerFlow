@@ -24,7 +24,7 @@ builder.Services
 builder.Services
     .AddApiControllers()
     .AddJwtAuth(builder.Configuration)
-    .AddRateLimits()
+    .AddRateLimits(builder.Configuration)
     .AddCorsPolicy(builder.Configuration)
     .AddSwaggerWithJwt();
 

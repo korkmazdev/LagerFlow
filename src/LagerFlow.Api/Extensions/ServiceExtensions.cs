@@ -76,8 +76,10 @@ public static class ServiceExtensions
         return services;
     }
 
-    public static IServiceCollection AddRateLimits(this IServiceCollection services)
+    public static IServiceCollection AddRateLimits(this IServiceCollection services, IConfiguration config)
     {
+        var authLimit = config.GetValue("RateLimiting:AuthPermitLimit", 10);
+
         services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -87,7 +89,7 @@ public static class ServiceExtensions
             o.AddPolicy(RateLimitPolicies.Auth, ctx =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = authLimit, Window = TimeSpan.FromMinutes(1) }));
 
             // Everything else: generous global limit per user (or IP if anonymous).
             o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
