@@ -44,16 +44,26 @@ This is a portfolio project, but I tried to make the defaults the ones I'd want 
 - The `Server` header is removed.
 - CORS only allows the explicitly configured origins.
 
+## Frontend
+- Served by nginx with a strict CSP (no inline scripts, `connect-src 'self'`), `X-Frame-Options: DENY`
+  and no server version. nginx proxies `/api` to the backend, so the browser talks to one origin only.
+- The token is kept in `sessionStorage` and only attached to requests for our own API.
+  It is readable by JavaScript, so XSS prevention (Angular's escaping + CSP) is what protects it.
+  Moving to an httpOnly cookie is listed under known gaps.
+- Route guards are only for UX. Every permission check happens in the API.
+
 ## Secrets and supply chain
 - No real secrets in the repo. `docker-compose` reads them from `.env` (git-ignored); the app
   refuses to start if the JWT key is missing or shorter than 256 bits.
   The values in `appsettings.Development.json` are local dev only.
 - The ERP integration uses an API key compared in constant time.
 - Containers run as a non-root user. The database port is bound to `127.0.0.1` only.
-- CI fails on known vulnerable NuGet packages (`dotnet list package --vulnerable`), and Dependabot
+- CI fails on known vulnerable NuGet and npm packages (`dotnet list package --vulnerable`,
+  `npm audit`), and Dependabot
   keeps dependencies up to date.
 
 ## Known gaps
 - No refresh tokens / token revocation yet.
+- Token in `sessionStorage` instead of an httpOnly cookie.
 - Swagger is only enabled in Development.
 - Seeding and migrations on startup are dev-only; in production they'd run as a pipeline step.

@@ -14,6 +14,7 @@ end to end: from domain model to Docker and CI.
   (`/odata/Products?$filter=StockQuantity lt 10&$orderby=Name`).
 - **Orders** – users place orders, stock is reserved immediately and released again on cancel.
   An order goes `Pending → Confirmed → Shipped` (or `Cancelled`).
+- **Dashboard** – Angular 22 frontend (in Danish) for browsing stock and handling orders.
 - **ERP integration** – a background worker polls an external ERP for new orders and imports them.
   The ERP is unreliable on purpose (see `tools/LagerFlow.FakeErp`) to show retries and idempotency.
 
@@ -21,7 +22,9 @@ end to end: from domain model to Docker and CI.
 
 ```mermaid
 flowchart LR
-    Client[Client / Swagger] -->|JWT| Api[LagerFlow.Api]
+    Browser[Angular dashboard] --> Nginx[nginx]
+    Nginx -->|/api, /odata| Api[LagerFlow.Api]
+    Client[Swagger / other clients] -->|JWT| Api
     Api --> Db[(SQL Server)]
     Worker[LagerFlow.Worker] -->|poll + ack, API key| Erp[ERP - FakeErp]
     Worker --> Db
@@ -34,6 +37,7 @@ src/
   LagerFlow.Infrastructure  EF Core, SQL Server, JWT, password hashing
   LagerFlow.Api             ASP.NET Core controllers, auth, OData, middleware
   LagerFlow.Worker          ERP import background service
+web/                        Angular dashboard (served by nginx in Docker)
 tools/
   LagerFlow.FakeErp         fake external system for local dev
 tests/
@@ -73,6 +77,7 @@ cp .env.example .env        # then change the values
 docker compose up --build
 ```
 
+- Dashboard: http://localhost:4200
 - Swagger: http://localhost:8080/swagger
 - Health: http://localhost:8080/health
 - Log in as the seeded admin: `admin@lagerflow.local` / the `ADMIN_PASSWORD` from `.env`,
@@ -80,6 +85,14 @@ docker compose up --build
 
 After ~20 seconds the worker starts importing orders from the fake ERP. `docker compose logs -f worker`
 shows the retries when the ERP returns 503.
+
+### Frontend dev server
+
+```bash
+cd web
+npm install
+npx ng serve      # http://localhost:4200, proxies /api and /odata to localhost:8080
+```
 
 ### Tests
 
@@ -109,5 +122,5 @@ The integration tests start SQL Server in a container, so Docker needs to be run
 - Refresh tokens (right now access tokens just expire after 30 min)
 - Dead-letter table for ERP orders that can't be imported (out of stock, unknown SKU) – there's a TODO in the worker
 - Outbox pattern if the API had to publish events to other systems
-- Small Angular dashboard on top of the API
+- Frontend tests (component tests + a Playwright smoke test)
 - Deploy to Azure (App Service + Azure SQL + Key Vault for secrets)

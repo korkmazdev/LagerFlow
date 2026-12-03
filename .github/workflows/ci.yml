@@ -39,12 +39,30 @@ jobs:
           name: test-results
           path: TestResults
 
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx ng build --configuration production
+      - name: Audit dependencies
+        run: npm audit --omit=dev --audit-level=high
+
   docker:
     runs-on: ubuntu-latest
-    needs: build-and-test
+    needs: [build-and-test, web]
     steps:
       - uses: actions/checkout@v4
       - name: Build images
         run: |
           docker build -f src/LagerFlow.Api/Dockerfile -t lagerflow-api .
           docker build -f src/LagerFlow.Worker/Dockerfile -t lagerflow-worker .
+          docker build -t lagerflow-web web
