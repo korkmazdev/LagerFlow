@@ -66,6 +66,20 @@ internal class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         b.Property(u => u.PasswordHash).IsRequired();
         b.Property(u => u.Role).HasMaxLength(20).IsRequired();
         b.ToTable(t => t.HasCheckConstraint("CK_Users_Role", "[Role] IN ('Admin', 'Warehouse', 'User')"));
+        b.Property(u => u.TotpSecretEncrypted).HasMaxLength(200);
+        b.Property(u => u.PendingTotpSecretEncrypted).HasMaxLength(200);
+    }
+}
+
+internal class MfaRecoveryCodeConfiguration : IEntityTypeConfiguration<MfaRecoveryCode>
+{
+    public void Configure(EntityTypeBuilder<MfaRecoveryCode> b)
+    {
+        b.ToTable("MfaRecoveryCodes");
+        b.HasKey(c => c.Id);
+        b.Property(c => c.CodeHash).HasMaxLength(64).IsFixedLength().IsRequired();
+        b.HasIndex(c => new { c.UserId, c.CodeHash }).IsUnique();
+        b.HasOne<AppUser>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

@@ -19,6 +19,7 @@ public interface IAppDbContext
     DbSet<FailedErpImport> FailedErpImports { get; }
     DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<SecurityEvent> SecurityEvents { get; }
+    DbSet<MfaRecoveryCode> MfaRecoveryCodes { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }

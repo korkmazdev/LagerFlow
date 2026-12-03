@@ -31,6 +31,12 @@ public static class DependencyInjection
             .ValidateOnStart(); // fail fast on startup instead of on first login
 
         services.AddSingleton<ITokenService, TokenService>();
+
+        services.AddOptions<MfaOptions>()
+            .Bind(config.GetSection(MfaOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
         return services;
     }
 }

@@ -17,7 +17,23 @@ public record AuthResponse(string AccessToken, DateTime ExpiresAtUtc, string Ema
 /// <summary>Result of a successful sign-in / refresh: the body plus the refresh token for the cookie.</summary>
 public record AuthResult(AuthResponse Response, string RefreshToken, DateTime RefreshExpiresAtUtc);
 
-public record MeResponse(Guid Id, string Email, string Role, IReadOnlyList<string> Permissions, DateTime CreatedAtUtc, int ActiveSessions);
+public record MeResponse(
+    Guid Id, string Email, string Role, IReadOnlyList<string> Permissions, DateTime CreatedAtUtc, int ActiveSessions,
+    bool MfaEnabled, int RecoveryCodesLeft);
+
+/// <summary>Either a finished sign-in, or (2FA on) a challenge the client has to answer with a code.</summary>
+public record LoginResult(AuthResult? Session, string? MfaChallenge);
+
+public record MfaVerifyRequest(string ChallengeToken, string Code);
+
+public class MfaVerifyValidator : AbstractValidator<MfaVerifyRequest>
+{
+    public MfaVerifyValidator()
+    {
+        RuleFor(x => x.ChallengeToken).NotEmpty().MaximumLength(2000);
+        RuleFor(x => x.Code).NotEmpty().MaximumLength(20); // 6 digits, or a recovery code like ABCDE-FGHJK
+    }
+}
 
 public class RegisterValidator : AbstractValidator<RegisterRequest>
 {
@@ -49,7 +65,8 @@ public class ChangePasswordValidator : AbstractValidator<ChangePasswordRequest>
 }
 
 public class AuthService(
-    IAppDbContext db, IPasswordHasher hasher, ITokenService tokens, ICurrentUser caller, TimeProvider clock)
+    IAppDbContext db, IPasswordHasher hasher, ITokenService tokens, ISecretProtector secrets,
+    ICurrentUser caller, TimeProvider clock)
 {
     // Same message for "no such user" and "wrong password" so the endpoint
     // can't be used to find out which emails are registered.
@@ -73,7 +90,7 @@ public class AuthService(
         return await IssueAsync(user, familyId: Guid.NewGuid(), ct);
     }
 
-    public async Task<AuthResult> LoginAsync(LoginRequest req, CancellationToken ct)
+    public async Task<LoginResult> LoginAsync(LoginRequest req, CancellationToken ct)
     {
         var email = req.Email.Trim().ToLowerInvariant();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
@@ -106,10 +123,61 @@ public class AuthService(
         }
 
         if (needsRehash) user.UpdatePasswordHash(hasher.Hash(req.Password));
+
+        if (user.MfaEnabled)
+        {
+            // Password is right, but no session yet. The failed-login counter is NOT reset
+            // here - otherwise an attacker with the password could guess codes forever by
+            // logging in again after every 4 wrong ones.
+            await db.SaveChangesAsync(ct);
+            return new LoginResult(null, tokens.CreateMfaChallenge(user));
+        }
+
         user.RegisterSuccessfulLogin(Now);
         Log(SecurityEventType.LoginSucceeded, user);
+        return new LoginResult(await IssueAsync(user, familyId: Guid.NewGuid(), ct), null);
+    }
 
+    /// <summary>Second login step: the challenge from <see cref="LoginAsync"/> plus a TOTP or recovery code.</summary>
+    public async Task<AuthResult> VerifyMfaAsync(MfaVerifyRequest req, CancellationToken ct)
+    {
+        var userId = await tokens.ReadMfaChallengeAsync(req.ChallengeToken)
+                     ?? throw new AuthException("The sign-in took too long. Please start again.");
+        var user = await db.Users.FirstAsync(u => u.Id == userId, ct);
+
+        if (!user.CanSignIn(Now) || !user.MfaEnabled)
+            throw new AuthException("Account is temporarily locked. Try again later.");
+
+        var method = await CheckSecondFactorAsync(user, req.Code, ct);
+        if (method is null)
+        {
+            // wrong codes count towards the same lockout as wrong passwords
+            var lockedNow = user.RegisterFailedLogin(Now);
+            Log(SecurityEventType.MfaFailed, user);
+            if (lockedNow) Log(SecurityEventType.AccountLockedOut, user, details: "too many wrong 2FA codes");
+            await db.SaveChangesAsync(ct);
+            throw new AuthException("The code is not valid.");
+        }
+
+        user.RegisterSuccessfulLogin(Now);
+        Log(SecurityEventType.LoginSucceeded, user, details: method);
         return await IssueAsync(user, familyId: Guid.NewGuid(), ct);
+    }
+
+    /// <returns>"totp" / "recovery code", or null if the code is wrong (or replayed).</returns>
+    private async Task<string?> CheckSecondFactorAsync(AppUser user, string code, CancellationToken ct)
+    {
+        var step = Totp.Verify(secrets.Unprotect(user.TotpSecretEncrypted!), code, Now);
+        if (step is not null) return user.TryUseTotpStep(step.Value) ? "totp" : null;
+
+        var hash = Hash(MfaService.NormalizeRecoveryCode(code));
+        var recovery = await db.MfaRecoveryCodes
+            .FirstOrDefaultAsync(c => c.UserId == user.Id && c.CodeHash == hash && c.UsedAtUtc == null, ct);
+        if (recovery is null) return null;
+
+        recovery.MarkUsed(Now);
+        Log(SecurityEventType.RecoveryCodeUsed, user);
+        return "recovery code";
     }
 
     /// <summary>
@@ -190,7 +258,9 @@ public class AuthService(
         var sessions = await db.RefreshTokens
             .Where(t => t.UserId == userId && t.RevokedAtUtc == null && t.ExpiresAtUtc > now)
             .CountAsync(ct);
-        return new MeResponse(user.Id, user.Email, user.Role, Permissions.ForRole(user.Role), user.CreatedAtUtc, sessions);
+        var codesLeft = await db.MfaRecoveryCodes.CountAsync(c => c.UserId == userId && c.UsedAtUtc == null, ct);
+        return new MeResponse(user.Id, user.Email, user.Role, Permissions.ForRole(user.Role), user.CreatedAtUtc, sessions,
+            user.MfaEnabled, codesLeft);
     }
 
     // ---------------------------------------------------------------------
@@ -225,7 +295,7 @@ public class AuthService(
         foreach (var t in active) t.Revoke(now, reason);
     }
 
-    private void Log(SecurityEventType type, AppUser? user, string? email = null, string? details = null) =>
+    internal void Log(SecurityEventType type, AppUser? user, string? email = null, string? details = null) =>
         db.SecurityEvents.Add(new SecurityEvent(type, user?.Id, user?.Email ?? email, actor: null,
             caller.IpAddress, details, Now));
 

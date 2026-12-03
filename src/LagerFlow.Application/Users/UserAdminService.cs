@@ -9,7 +9,7 @@ namespace LagerFlow.Application.Users;
 
 public record UserDto(
     Guid Id, string Email, string Role, bool IsDisabled, bool IsLockedOut,
-    DateTime CreatedAtUtc, DateTime? LastLoginAtUtc, int ActiveSessions);
+    DateTime CreatedAtUtc, DateTime? LastLoginAtUtc, int ActiveSessions, bool MfaEnabled);
 
 public record ChangeRoleRequest(string Role);
 
@@ -39,7 +39,8 @@ public class UserAdminService(IAppDbContext db, ICurrentUser caller, TimeProvide
                 u.Id, u.Email, u.Role, u.IsDisabled,
                 u.LockedUntilUtc != null && u.LockedUntilUtc > now,
                 u.CreatedAtUtc, u.LastLoginAtUtc,
-                db.RefreshTokens.Count(t => t.UserId == u.Id && t.RevokedAtUtc == null && t.ExpiresAtUtc > now)))
+                db.RefreshTokens.Count(t => t.UserId == u.Id && t.RevokedAtUtc == null && t.ExpiresAtUtc > now),
+                u.MfaEnabled))
             .ToListAsync(ct);
 
         return new PagedResult<UserDto>(users, page, pageSize, total);
@@ -80,6 +81,22 @@ public class UserAdminService(IAppDbContext db, ICurrentUser caller, TimeProvide
         return await GetAsync(id, ct);
     }
 
+    /// <summary>
+    /// For a user who lost their phone and their recovery codes. They sign in with just
+    /// the password afterwards and can set 2FA up again. Sessions are revoked in case
+    /// the "lost" phone is actually in someone else's hands.
+    /// </summary>
+    public async Task<UserDto> ResetMfaAsync(Guid id, CancellationToken ct)
+    {
+        var user = await LoadOtherUserAsync(id, "reset your own two-factor authentication", ct);
+        user.DisableMfa();
+        await Auth.MfaService.RemoveRecoveryCodesAsync(db, id, ct);
+        await AuthService.RevokeAllForUserAsync(db, id, "2FA reset by admin", Now, ct);
+        Log(SecurityEventType.MfaReset, user, null);
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(id, ct);
+    }
+
     public async Task<IReadOnlyList<SecurityEventDto>> SecurityEventsAsync(string? type, string? email, int take, CancellationToken ct)
     {
         var query = db.SecurityEvents.AsNoTracking();
@@ -98,7 +115,8 @@ public class UserAdminService(IAppDbContext db, ICurrentUser caller, TimeProvide
         return await db.Users.AsNoTracking().Where(u => u.Id == id)
             .Select(u => new UserDto(u.Id, u.Email, u.Role, u.IsDisabled,
                 u.LockedUntilUtc != null && u.LockedUntilUtc > now, u.CreatedAtUtc, u.LastLoginAtUtc,
-                db.RefreshTokens.Count(t => t.UserId == u.Id && t.RevokedAtUtc == null && t.ExpiresAtUtc > now)))
+                db.RefreshTokens.Count(t => t.UserId == u.Id && t.RevokedAtUtc == null && t.ExpiresAtUtc > now),
+                u.MfaEnabled))
             .FirstAsync(ct);
     }
 
