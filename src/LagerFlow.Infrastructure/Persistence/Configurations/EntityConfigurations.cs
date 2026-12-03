@@ -65,6 +65,7 @@ internal class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         b.HasIndex(u => u.Email).IsUnique();
         b.Property(u => u.PasswordHash).IsRequired();
         b.Property(u => u.Role).HasMaxLength(20).IsRequired();
+        b.ToTable(t => t.HasCheckConstraint("CK_Users_Role", "[Role] IN ('Admin', 'Warehouse', 'User')"));
     }
 }
 
@@ -94,5 +95,37 @@ internal class FailedErpImportConfiguration : IEntityTypeConfiguration<FailedErp
         b.Property(f => f.Resolution).HasConversion<string>().HasMaxLength(20);
         b.Ignore(f => f.IsOpen);
         b.HasIndex(f => f.ResolvedAtUtc);
+    }
+}
+
+internal class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
+{
+    public void Configure(EntityTypeBuilder<RefreshToken> b)
+    {
+        b.HasKey(t => t.Id);
+        b.Property(t => t.TokenHash).HasMaxLength(64).IsFixedLength().IsRequired(); // SHA-256 as hex
+        b.HasIndex(t => t.TokenHash).IsUnique();
+        b.HasIndex(t => t.FamilyId);
+        b.HasIndex(t => new { t.UserId, t.RevokedAtUtc });
+        b.Property(t => t.RevokedReason).HasMaxLength(50);
+        b.Property(t => t.CreatedByIp).HasMaxLength(45); // fits IPv6
+        b.Property(t => t.UserAgent).HasMaxLength(256);
+        b.HasOne<AppUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal class SecurityEventConfiguration : IEntityTypeConfiguration<SecurityEvent>
+{
+    public void Configure(EntityTypeBuilder<SecurityEvent> b)
+    {
+        b.HasKey(e => e.Id);
+        b.Property(e => e.Id).UseIdentityColumn();
+        b.Property(e => e.Type).HasConversion<string>().HasMaxLength(30);
+        b.Property(e => e.Email).HasMaxLength(256);
+        b.Property(e => e.Actor).HasMaxLength(256);
+        b.Property(e => e.IpAddress).HasMaxLength(45);
+        b.Property(e => e.Details).HasMaxLength(500);
+        b.HasIndex(e => e.CreatedAtUtc);
+        b.HasIndex(e => e.Email);
     }
 }

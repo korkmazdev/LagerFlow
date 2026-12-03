@@ -12,7 +12,9 @@ public class TokenService(IOptions<JwtOptions> options, TimeProvider clock) : IT
 {
     private readonly JwtOptions _opt = options.Value;
 
-    public (string Token, DateTime ExpiresAtUtc) CreateToken(AppUser user)
+    public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(_opt.RefreshTokenDays);
+
+    public (string Token, DateTime ExpiresAtUtc) CreateAccessToken(AppUser user)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var expires = now.AddMinutes(_opt.AccessTokenMinutes);

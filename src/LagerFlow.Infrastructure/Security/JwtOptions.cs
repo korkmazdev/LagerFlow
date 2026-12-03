@@ -14,5 +14,9 @@ public class JwtOptions
     [Required, MinLength(32, ErrorMessage = "Jwt:SigningKey must be at least 32 characters (256 bit).")]
     public string SigningKey { get; init; } = null!;
 
-    [Range(1, 240)] public int AccessTokenMinutes { get; init; } = 30;
+    // Short-lived on purpose: it can't be revoked, so a role change or a disabled
+    // account takes effect at the latest when it expires. The refresh token keeps the user signed in.
+    [Range(1, 60)] public int AccessTokenMinutes { get; init; } = 15;
+
+    [Range(1, 90)] public int RefreshTokenDays { get; init; } = 7;
 }

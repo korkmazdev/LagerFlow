@@ -4,5 +4,7 @@ namespace LagerFlow.Application.Abstractions;
 
 public interface ITokenService
 {
-    (string Token, DateTime ExpiresAtUtc) CreateToken(AppUser user);
+    (string Token, DateTime ExpiresAtUtc) CreateAccessToken(AppUser user);
+
+    TimeSpan RefreshTokenLifetime { get; }
 }

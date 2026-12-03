@@ -16,6 +16,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<FailedErpImport> FailedErpImports => Set<FailedErpImport>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -4,6 +4,7 @@ using LagerFlow.Application.Dashboard;
 using LagerFlow.Application.Integration;
 using LagerFlow.Application.Orders;
 using LagerFlow.Application.Products;
+using LagerFlow.Application.Users;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LagerFlow.Application;
@@ -18,6 +19,7 @@ public static class DependencyInjection
         services.AddScoped<StockHistoryService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<FailedImportService>();
+        services.AddScoped<UserAdminService>();
         services.AddSingleton(TimeProvider.System);
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
         return services;
