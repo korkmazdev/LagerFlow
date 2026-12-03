@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\LagerFlow.Application\LagerFlow.Application.csproj" />
+    <ProjectReference Include="..\..\src\LagerFlow.Infrastructure\LagerFlow.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
