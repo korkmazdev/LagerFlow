@@ -38,7 +38,7 @@ import { AppUser, PagedResult, Role } from '../core/models';
     <div class="card">
       <table>
         <thead>
-          <tr><th>Bruger</th><th>Rolle</th><th>Status</th><th>Sidst logget ind</th><th class="num">Sessioner</th><th></th></tr>
+          <tr><th>Bruger</th><th>Rolle</th><th>Status</th><th>2FA</th><th>Sidst logget ind</th><th class="num">Sessioner</th><th></th></tr>
         </thead>
         <tbody>
           @for (u of users(); track u.id) {
@@ -61,10 +61,17 @@ import { AppUser, PagedResult, Role } from '../core/models';
                 @else if (u.isLockedOut) { <span class="badge" data-tone="warn">Midlertidigt låst</span> }
                 @else { <span class="badge" data-tone="ok">Aktiv</span> }
               </td>
+              <td>
+                @if (u.mfaEnabled) { <span class="badge" data-tone="ok">Til</span> }
+                @else { <span class="badge" data-tone="info">Fra</span> }
+              </td>
               <td>{{ u.lastLoginAtUtc ? (u.lastLoginAtUtc | date: 'd. MMM, HH:mm' : undefined : 'da') : '–' }}</td>
               <td class="num">{{ u.activeSessions }}</td>
               <td class="actions">
                 @if (u.email !== auth.email()) {
+                  @if (u.mfaEnabled) {
+                    <button class="sm ghost" title="Til brugere der har mistet deres telefon" [disabled]="busy() === u.id" (click)="resetMfa(u)">Nulstil 2FA</button>
+                  }
                   @if (u.isDisabled) {
                     <button class="sm" [disabled]="busy() === u.id" (click)="toggle(u)">Genaktivér</button>
                   } @else {
@@ -74,7 +81,7 @@ import { AppUser, PagedResult, Role } from '../core/models';
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="6" class="empty">Ingen brugere fundet.</td></tr>
+            <tr><td colspan="7" class="empty">Ingen brugere fundet.</td></tr>
           }
         </tbody>
       </table>
@@ -116,6 +123,11 @@ export class UsersComponent implements OnInit {
   toggle(u: AppUser) {
     if (!u.isDisabled && !confirm(`Spær ${u.email}? Alle sessioner afsluttes.`)) return;
     this.run(u, this.http.post<AppUser>(`/api/users/${u.id}/${u.isDisabled ? 'enable' : 'disable'}`, null));
+  }
+
+  resetMfa(u: AppUser) {
+    if (!confirm(`Nulstil 2FA for ${u.email}? Brugeren logges ud og kan derefter logge ind med kun adgangskoden.`)) return;
+    this.run(u, this.http.post<AppUser>(`/api/users/${u.id}/reset-mfa`, null));
   }
 
   private run(u: AppUser, call: Observable<AppUser>) {

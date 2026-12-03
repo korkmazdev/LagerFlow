@@ -16,6 +16,18 @@ export interface AuthResponse {
   permissions: Permission[];
 }
 
+/** Login answer when the account has two-factor turned on. */
+export interface MfaRequired {
+  mfaRequired: true;
+  challengeToken: string;
+}
+
+export interface MfaSetup {
+  secret: string;
+  otpAuthUri: string;
+  qrCodeDataUri: string;
+}
+
 export interface Me {
   id: string;
   email: string;
@@ -23,6 +35,8 @@ export interface Me {
   permissions: Permission[];
   createdAtUtc: string;
   activeSessions: number;
+  mfaEnabled: boolean;
+  recoveryCodesLeft: number;
 }
 
 export interface AppUser {
@@ -34,6 +48,7 @@ export interface AppUser {
   createdAtUtc: string;
   lastLoginAtUtc: string | null;
   activeSessions: number;
+  mfaEnabled: boolean;
 }
 
 export interface SecurityEvent {
