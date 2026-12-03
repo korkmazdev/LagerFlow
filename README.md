@@ -20,7 +20,8 @@ Docker · nginx · GitHub Actions
   (`/odata/Products?$filter=StockQuantity lt 10&$orderby=Name`).
 - **Orders** – users place orders, stock is reserved immediately and released again on cancel.
   An order goes `Pending → Confirmed → Shipped` (or `Cancelled`).
-- **Dashboard** – Angular 22 frontend (in Danish) for browsing stock and handling orders.
+- **Dashboard** – Angular 22 frontend (in Danish): sign up / log in, browse stock and handle orders.
+  New accounts always get the `User` role, admin actions are only shown to admins (and enforced by the API).
 
   ![Products view](docs/images/dashboard-products.png)
 

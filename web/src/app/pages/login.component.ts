@@ -1,12 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 
 @Component({
   selector: 'app-login',
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   template: `
     <form class="card login" (ngSubmit)="submit()">
       <h1>LagerFlow</h1>
@@ -22,6 +22,7 @@ import { errorMessage } from '../core/error';
         <p class="error">{{ error() }}</p>
       }
       <button type="submit" [disabled]="busy()">{{ busy() ? 'Logger ind…' : 'Log ind' }}</button>
+      <p class="muted">Ny bruger? <a routerLink="/register">Opret konto</a></p>
     </form>
   `,
 })

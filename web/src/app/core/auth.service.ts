@@ -37,18 +37,25 @@ export class AuthService {
   }
 
   login(email: string, password: string): Observable<AuthResponse> {
-    return this.http.post<AuthResponse>('/api/auth/login', { email, password }).pipe(
-      tap(res => {
-        const s: Session = {
-          token: res.accessToken,
-          expiresAt: new Date(res.expiresAtUtc).getTime(),
-          email: email.trim().toLowerCase(),
-          role: res.role,
-        };
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-        this.session.set(s);
-      }),
-    );
+    return this.http.post<AuthResponse>('/api/auth/login', { email, password })
+      .pipe(tap(res => this.start(email, res)));
+  }
+
+  // the API logs you in straight away after registering, so we get a token back here too
+  register(email: string, password: string): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>('/api/auth/register', { email, password })
+      .pipe(tap(res => this.start(email, res)));
+  }
+
+  private start(email: string, res: AuthResponse) {
+    const s: Session = {
+      token: res.accessToken,
+      expiresAt: new Date(res.expiresAtUtc).getTime(),
+      email: email.trim().toLowerCase(),
+      role: res.role,
+    };
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    this.session.set(s);
   }
 
   logout(): void {
