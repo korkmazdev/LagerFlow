@@ -20,6 +20,11 @@ const EVENTS: Record<string, { label: string; tone: 'ok' | 'warn' | 'bad' | 'inf
   RoleChanged: { label: 'Rolle ændret', tone: 'warn' },
   UserDisabled: { label: 'Bruger spærret', tone: 'bad' },
   UserEnabled: { label: 'Bruger genaktiveret', tone: 'ok' },
+  MfaEnabled: { label: '2FA slået til', tone: 'ok' },
+  MfaDisabled: { label: '2FA slået fra', tone: 'warn' },
+  MfaFailed: { label: 'Forkert 2FA-kode', tone: 'warn' },
+  RecoveryCodeUsed: { label: 'Gendannelseskode brugt', tone: 'warn' },
+  MfaReset: { label: '2FA nulstillet', tone: 'bad' },
 };
 
 @Component({
