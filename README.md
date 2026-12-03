@@ -129,6 +129,13 @@ The integration tests start SQL Server in a container, so Docker needs to be run
   dashboard) and **User** (shop + own orders).
 - Admin pages: *Brugere* (change role, disable/enable, see sessions) and *Sikkerhedslog*
   (logins, lockouts, token reuse, role changes with IP). *Min konto*: change password, log out everywhere.
+- **Two-factor (TOTP)** with any authenticator app. The secret is AES-256-GCM encrypted with a key
+  that is not in the database, codes can't be replayed, wrong codes count towards the lockout, and
+  10 hashed one-time recovery codes cover a lost phone (admins can also reset 2FA).
+
+  | User management | Security log | 2FA setup |
+  |---|---|---|
+  | ![Users](docs/images/dashboard-users.png) | ![Security log](docs/images/dashboard-security-log.png) | ![2FA](docs/images/account-2fa.png) |
 
 See [SECURITY.md](SECURITY.md) for details.
 
@@ -142,6 +149,9 @@ See [SECURITY.md](SECURITY.md) for details.
 | POST | `/api/auth/logout-all`, `/change-password` · GET `/api/auth/me` | logged in |
 | GET / PUT / POST | `/api/users`, `/api/users/{id}/role`, `/disable`, `/enable` | admin |
 | GET | `/api/security-events` | admin |
+| POST | `/api/auth/mfa/verify` | password step done (challenge token) |
+| POST | `/api/auth/mfa/setup`, `/enable`, `/disable`, `/recovery-codes` | logged in |
+| POST | `/api/users/{id}/reset-mfa` | admin |
 | GET | `/odata/Products` | logged in |
 | GET | `/api/products/{id}` | logged in |
 | POST / PUT | `/api/products`, `/api/products/{id}` | admin |
@@ -158,7 +168,7 @@ See [SECURITY.md](SECURITY.md) for details.
 
 ## What I'd do next
 
-- MFA (TOTP) for staff accounts
+- Require 2FA for staff roles (policy instead of opt-in)
 - Outbox pattern if the API had to publish events to other systems
 - Frontend tests (component tests + a Playwright smoke test)
 - Deploy to Azure (App Service + Azure SQL + Key Vault for secrets)
