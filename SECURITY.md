@@ -18,6 +18,18 @@ This is a portfolio project, but I tried to make the defaults the ones I'd want 
   and anyone could spoof the header when calling the API directly).
 - Disabled users can't sign in or refresh.
 
+## Two-factor authentication (TOTP, RFC 6238)
+- Opt-in per user. Setup only activates after a valid code, so a half-done setup can't lock anyone out.
+- The TOTP secret is encrypted with AES-256-GCM using `Mfa:EncryptionKey` from the environment, not
+  stored in the DB - a database dump alone can't generate codes. (Chosen over ASP.NET Data Protection,
+  whose key ring would sit in the container and be lost on redeploy.)
+- After the password step the API returns a 5 min challenge token (JWT with its own audience, so it
+  is rejected as an access token). No refresh cookie is set until the code is verified.
+- ±1 time step for clock drift; an accepted step is stored so the same code can't be replayed.
+- Wrong codes count towards the account lockout, and the password step doesn't reset the counter.
+- 10 recovery codes (~50 bits each), SHA-256 hashed, single use, shown once. Admins can reset 2FA
+  for a user, which also revokes their sessions. All of it shows up in the security log.
+
 ## Sessions (refresh tokens)
 - Login returns the access token in the body and sets a 256-bit random refresh token as a cookie:
   `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, 7 days.
@@ -86,6 +98,6 @@ This is a portfolio project, but I tried to make the defaults the ones I'd want 
 
 ## Known gaps
 - Access tokens can't be revoked before they expire (max 15 min) - the usual JWT trade-off.
-- No MFA yet.
+- 2FA is opt-in, not enforced for staff roles.
 - Swagger is only enabled in Development.
 - Seeding and migrations on startup are dev-only; in production they'd run as a pipeline step.
