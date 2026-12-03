@@ -5,6 +5,7 @@ using LagerFlow.Application.Abstractions;
 using LagerFlow.Application;
 using LagerFlow.Infrastructure;
 using LagerFlow.Infrastructure.Persistence;
+using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,8 +38,22 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 
+// Behind nginx every request comes from the proxy's IP. Without this the login
+// rate limit (per IP) would be shared by ALL users. Only trust X-Forwarded-For
+// from the networks listed in config (the docker network), never from anyone.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.ForwardLimit = 1;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+    foreach (var cidr in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
+        o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(cidr));
+});
+
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseSecurityHeaders();
 
