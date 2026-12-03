@@ -121,29 +121,44 @@ dotnet test
 
 The integration tests start SQL Server in a container, so Docker needs to be running.
 
+## Authentication & roles
+
+- 15 min access token in memory + rotating refresh token in an httpOnly, `SameSite=Strict` cookie.
+  A replayed (already used) refresh token revokes the whole session family.
+- Three roles mapped to permissions: **Admin** (everything), **Warehouse** (restock, process orders,
+  dashboard) and **User** (shop + own orders).
+- Admin pages: *Brugere* (change role, disable/enable, see sessions) and *Sikkerhedslog*
+  (logins, lockouts, token reuse, role changes with IP). *Min konto*: change password, log out everywhere.
+
+See [SECURITY.md](SECURITY.md) for details.
+
 ## API overview
 
 | Method | Route | Who |
 |---|---|---|
 | POST | `/api/auth/register` | anyone |
 | POST | `/api/auth/login` | anyone |
+| POST | `/api/auth/refresh`, `/logout` | refresh cookie + `X-LagerFlow-Client` header |
+| POST | `/api/auth/logout-all`, `/change-password` · GET `/api/auth/me` | logged in |
+| GET / PUT / POST | `/api/users`, `/api/users/{id}/role`, `/disable`, `/enable` | admin |
+| GET | `/api/security-events` | admin |
 | GET | `/odata/Products` | logged in |
 | GET | `/api/products/{id}` | logged in |
 | POST / PUT | `/api/products`, `/api/products/{id}` | admin |
-| POST | `/api/products/{id}/restock` | admin |
-| GET | `/api/orders` | own orders (admin: all) |
+| POST | `/api/products/{id}/restock` | admin, warehouse |
+| GET | `/api/orders` | own orders (staff: all) |
 | POST | `/api/orders` | logged in |
-| POST | `/api/orders/{id}/cancel` | owner or admin |
-| POST | `/api/orders/{id}/confirm`, `/ship` | admin |
-| GET | `/api/orders/stats` | own counts (admin: all) |
-| GET | `/api/products/{id}/movements` | admin |
-| GET | `/api/dashboard` | admin |
+| POST | `/api/orders/{id}/cancel` | owner or staff |
+| POST | `/api/orders/{id}/confirm`, `/ship` | admin, warehouse |
+| GET | `/api/orders/stats` | own counts (staff: all) |
+| GET | `/api/products/{id}/movements` | admin, warehouse |
+| GET | `/api/dashboard` | admin, warehouse |
 | GET | `/api/integration/failed-imports` | admin |
 | POST | `/api/integration/failed-imports/{id}/retry`, `/dismiss` | admin |
 
 ## What I'd do next
 
-- Refresh tokens (right now access tokens just expire after 30 min)
+- MFA (TOTP) for staff accounts
 - Outbox pattern if the API had to publish events to other systems
 - Frontend tests (component tests + a Playwright smoke test)
 - Deploy to Azure (App Service + Azure SQL + Key Vault for secrets)

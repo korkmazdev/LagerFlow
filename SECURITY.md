@@ -4,7 +4,7 @@ What the API does to protect itself and its data, mapped roughly to the OWASP To
 This is a portfolio project, but I tried to make the defaults the ones I'd want in production.
 
 ## Authentication
-- JWT bearer tokens (HS256), 30 min lifetime, 30 s clock skew.
+- Short-lived JWT access tokens (HS256), 15 min lifetime, 30 s clock skew.
   Issuer, audience, signature, lifetime and algorithm are all validated (`alg: none` is rejected).
 - Passwords are hashed with ASP.NET Core Identity's `PasswordHasher` (PBKDF2, random salt).
   Old hashes are upgraded automatically on login.
@@ -12,10 +12,31 @@ This is a portfolio project, but I tried to make the defaults the ones I'd want 
 - Login returns the same message for "unknown user" and "wrong password", and does a dummy
   hash for unknown users so the response time doesn't give it away either.
 - Account lockout: 5 failed attempts → locked for 15 minutes.
-- Rate limit: 10 requests/minute per IP on `/api/auth/*`, plus a global per-user limit.
+- Rate limit: 10 requests/minute per IP on login/register/change-password, 60/minute on `/refresh`,
+  plus a global per-user limit. Behind nginx the real client IP comes from `X-Forwarded-For`, which
+  is only trusted from the configured proxy network (otherwise everyone would share nginx's IP bucket,
+  and anyone could spoof the header when calling the API directly).
+- Disabled users can't sign in or refresh.
+
+## Sessions (refresh tokens)
+- Login returns the access token in the body and sets a 256-bit random refresh token as a cookie:
+  `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`, 7 days.
+- Only a SHA-256 hash of the refresh token is stored, so a database leak doesn't hand out sessions.
+- Rotation: every refresh issues a new token and revokes the old one. Tokens from one login form a
+  family; presenting an already-rotated token (= it was stolen and replayed) revokes the whole family.
+- CSRF: the cookie endpoints also require an `X-LagerFlow-Client` header. Cross-site forms can't
+  send custom headers, and cross-origin fetches with one fail the CORS preflight.
+- Logout, "log out everywhere", password change, role change and disabling a user all revoke sessions.
+- CORS uses an explicit origin list together with `AllowCredentials` (never `AllowAnyOrigin`).
 - Self-registration always creates a `User`. There is no way to make yourself admin through the API.
 
 ## Authorization (Broken Access Control)
+- Roles: `Admin`, `Warehouse`, `User`. Endpoints check **permissions** (`stock.manage`,
+  `orders.process`, `users.manage`, ...); the role → permission map lives in one place
+  (`Domain/Users/Permissions.cs`) and is shared by the policies and the UI.
+- An admin can't change their own role or disable themselves (no locking yourself out).
+- Security-relevant events (logins, failed logins, lockouts, token reuse, role changes...) are
+  written to a `SecurityEvents` table with IP and actor, viewable by admins.
 - A fallback policy requires an authenticated user on **every** endpoint. Public endpoints have to
   opt out explicitly with `[AllowAnonymous]` (only auth and `/health`).
 - Admin-only actions use a policy (`AdminOnly`).
@@ -47,9 +68,10 @@ This is a portfolio project, but I tried to make the defaults the ones I'd want 
 ## Frontend
 - Served by nginx with a strict CSP (no inline scripts, `connect-src 'self'`), `X-Frame-Options: DENY`
   and no server version. nginx proxies `/api` to the backend, so the browser talks to one origin only.
-- The token is kept in `sessionStorage` and only attached to requests for our own API.
-  It is readable by JavaScript, so XSS prevention (Angular's escaping + CSP) is what protects it.
-  Moving to an httpOnly cookie is listed under known gaps.
+- The access token is kept in memory only (not in local/sessionStorage) and only attached to
+  requests for our own API. On reload the app gets a new one from the httpOnly refresh cookie.
+  On a 401 the interceptor refreshes once (shared between parallel requests, so rotation doesn't
+  trip reuse detection) and retries.
 - Route guards are only for UX. Every permission check happens in the API.
 
 ## Secrets and supply chain
@@ -63,7 +85,7 @@ This is a portfolio project, but I tried to make the defaults the ones I'd want 
   keeps dependencies up to date.
 
 ## Known gaps
-- No refresh tokens / token revocation yet.
-- Token in `sessionStorage` instead of an httpOnly cookie.
+- Access tokens can't be revoked before they expire (max 15 min) - the usual JWT trade-off.
+- No MFA yet.
 - Swagger is only enabled in Development.
 - Seeding and migrations on startup are dev-only; in production they'd run as a pipeline step.
