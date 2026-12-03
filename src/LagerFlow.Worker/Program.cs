@@ -1,7 +1,29 @@
-using LagerFlow.Worker;
+using LagerFlow.Application;
+using LagerFlow.Infrastructure;
+using LagerFlow.Worker.Erp;
+using Microsoft.Extensions.Options;
 
 var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddHostedService<Worker>();
 
-var host = builder.Build();
-host.Run();
+builder.Services
+    .AddApplication()
+    .AddInfrastructure(builder.Configuration);
+
+builder.Services.AddOptions<ErpOptions>()
+    .Bind(builder.Configuration.GetSection(ErpOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddHttpClient<ErpClient>((sp, http) =>
+    {
+        var opt = sp.GetRequiredService<IOptions<ErpOptions>>().Value;
+        http.BaseAddress = new Uri(opt.BaseUrl.TrimEnd('/') + "/");
+        http.DefaultRequestHeaders.Add("X-Api-Key", opt.ApiKey);
+    })
+    // retry with exponential backoff + jitter, per-attempt timeout and a circuit breaker.
+    // Defaults are sensible, see Microsoft.Extensions.Http.Resilience docs.
+    .AddStandardResilienceHandler();
+
+builder.Services.AddHostedService<ErpImportWorker>();
+
+builder.Build().Run();
