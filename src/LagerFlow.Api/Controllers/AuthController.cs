@@ -38,7 +38,7 @@ public class AuthController(AuthService auth) : ControllerBase
     }
 
     [HttpPost("refresh")]
-    [AllowAnonymous, EnableRateLimiting(RateLimitPolicies.Auth)]
+    [AllowAnonymous, EnableRateLimiting(RateLimitPolicies.Refresh)]
     public async Task<ActionResult<AuthResponse>> Refresh(CancellationToken ct)
     {
         if (!RefreshCookie.HasClientHeader(Request)) return Forbid();

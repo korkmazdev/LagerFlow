@@ -32,6 +32,7 @@ public static class Policies
 public static class RateLimitPolicies
 {
     public const string Auth = "auth";
+    public const string Refresh = "refresh";
 }
 
 public static class ServiceExtensions
@@ -102,6 +103,15 @@ public static class ServiceExtensions
                 RateLimitPartition.GetFixedWindowLimiter(
                     ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions { PermitLimit = authLimit, Window = TimeSpan.FromMinutes(1) }));
+
+            // /refresh runs on every page load and whenever the 15 min access token
+            // expires, so it can't share the strict login bucket - a few reloads would
+            // lock the user out. Guessing a 256-bit refresh token isn't a real threat,
+            // this limit is only there to stop hammering.
+            o.AddPolicy(RateLimitPolicies.Refresh, ctx =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
 
             // Everything else: generous global limit per user (or IP if anonymous).
             o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
