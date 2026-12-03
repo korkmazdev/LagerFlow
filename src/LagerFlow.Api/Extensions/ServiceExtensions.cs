@@ -15,9 +15,18 @@ using Microsoft.OpenApi;
 
 namespace LagerFlow.Api.Extensions;
 
+/// <summary>
+/// One authorization policy per permission (see Domain/Users/Permissions.cs).
+/// Controllers ask for a permission, never for a role name.
+/// </summary>
 public static class Policies
 {
-    public const string AdminOnly = "AdminOnly";
+    public const string CatalogManage = Permissions.CatalogManage;
+    public const string StockManage = Permissions.StockManage;
+    public const string OrdersProcess = Permissions.OrdersProcess;
+    public const string DashboardView = Permissions.DashboardView;
+    public const string IntegrationManage = Permissions.IntegrationManage;
+    public const string UsersManage = Permissions.UsersManage;
 }
 
 public static class RateLimitPolicies
@@ -68,10 +77,13 @@ public static class ServiceExtensions
                 };
             });
 
-        services.AddAuthorizationBuilder()
+        var authz = services.AddAuthorizationBuilder()
             // Secure by default: every endpoint needs a valid token unless it says [AllowAnonymous].
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
-            .AddPolicy(Policies.AdminOnly, p => p.RequireRole(Roles.Admin));
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+        // e.g. "stock.manage" -> RequireRole("Admin", "Warehouse")
+        foreach (var permission in Permissions.All)
+            authz.AddPolicy(permission, p => p.RequireRole(Permissions.RolesWith(permission)));
 
         return services;
     }

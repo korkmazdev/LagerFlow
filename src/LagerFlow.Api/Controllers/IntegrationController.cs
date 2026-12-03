@@ -8,7 +8,7 @@ namespace LagerFlow.Api.Controllers;
 /// <summary>ERP orders that couldn't be imported (dead-letter queue).</summary>
 [ApiController]
 [Route("api/integration/failed-imports")]
-[Authorize(Policy = Policies.AdminOnly)]
+[Authorize(Policy = Policies.IntegrationManage)]
 public class IntegrationController(FailedImportService failedImports) : ControllerBase
 {
     [HttpGet]

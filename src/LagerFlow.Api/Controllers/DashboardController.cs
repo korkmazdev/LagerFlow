@@ -7,7 +7,7 @@ namespace LagerFlow.Api.Controllers;
 
 [ApiController]
 [Route("api/dashboard")]
-[Authorize(Policy = Policies.AdminOnly)]
+[Authorize(Policy = Policies.DashboardView)]
 public class DashboardController(DashboardService dashboard) : ControllerBase
 {
     [HttpGet]
