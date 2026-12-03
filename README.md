@@ -12,7 +12,7 @@ end to end: from domain model to Docker and CI.
 FluentValidation · Serilog · Polly (Http.Resilience) · xUnit · Testcontainers · Angular 22 · TypeScript ·
 Docker · nginx · GitHub Actions
 
-![Orders view in the dashboard](docs/images/dashboard-orders.png)
+![Admin overview](docs/images/dashboard-overview.png)
 
 ## What it does
 
@@ -23,10 +23,14 @@ Docker · nginx · GitHub Actions
 - **Dashboard** – Angular 22 frontend (in Danish): sign up / log in, browse stock and handle orders.
   New accounts always get the `User` role, admin actions are only shown to admins (and enforced by the API).
 
-  | Login | Products |
+  | Orders | Stock history |
   |---|---|
-  | ![Login](docs/images/dashboard-login.png) | ![Products view](docs/images/dashboard-products.png) |
+  | ![Orders](docs/images/dashboard-orders.png) | ![Stock history](docs/images/dashboard-stock-history.png) |
 
+- **Stock ledger** – every stock change is stored as a movement (who, why, which order, stock after),
+  so you can always answer "why do we have 3 left?". Admins see it per product.
+- **Overview** – admin dashboard with revenue, orders per day, low stock and order status, served by
+  one aggregated endpoint (SQL `GROUP BY`s, not one request per number).
 - **ERP integration** – a background worker polls an external ERP for new orders and imports them.
   The ERP is unreliable on purpose (see `tools/LagerFlow.FakeErp`) to show retries and idempotency.
 
@@ -72,7 +76,10 @@ A check constraint (`StockQuantity >= 0`) backs this up in the database itself.
 **Importing ERP orders exactly once.** The ERP delivers *at least once*: it keeps sending an order
 until we acknowledge it. The ERP order number is stored as `ExternalId` with a unique index, and
 importing an order that already exists just returns the existing one. So a crash between
-"save" and "ack" can't create duplicates. HTTP calls go through
+"save" and "ack" can't create duplicates.
+
+Orders that break a business rule (out of stock, unknown SKU) go to a **dead-letter table** instead of
+blocking the queue. Admins see them on the Integration page and can retry after restocking, or dismiss them. HTTP calls go through
 `Microsoft.Extensions.Http.Resilience` (retry with backoff, timeout, circuit breaker).
 
 **Security.** See [SECURITY.md](SECURITY.md) for the full list. In short: JWT auth with every
@@ -128,11 +135,15 @@ The integration tests start SQL Server in a container, so Docker needs to be run
 | POST | `/api/orders` | logged in |
 | POST | `/api/orders/{id}/cancel` | owner or admin |
 | POST | `/api/orders/{id}/confirm`, `/ship` | admin |
+| GET | `/api/orders/stats` | own counts (admin: all) |
+| GET | `/api/products/{id}/movements` | admin |
+| GET | `/api/dashboard` | admin |
+| GET | `/api/integration/failed-imports` | admin |
+| POST | `/api/integration/failed-imports/{id}/retry`, `/dismiss` | admin |
 
 ## What I'd do next
 
 - Refresh tokens (right now access tokens just expire after 30 min)
-- Dead-letter table for ERP orders that can't be imported (out of stock, unknown SKU) – there's a TODO in the worker
 - Outbox pattern if the API had to publish events to other systems
 - Frontend tests (component tests + a Playwright smoke test)
 - Deploy to Azure (App Service + Azure SQL + Key Vault for secrets)

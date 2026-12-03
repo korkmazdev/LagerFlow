@@ -1,11 +1,10 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Component, inject, OnInit, signal } from '@angular/core';
-import { forkJoin, map } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
-import { Order, OrderStatus, PagedResult } from '../core/models';
+import { Order, OrderStats, OrderStatus, PagedResult } from '../core/models';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { OrderDetailComponent } from './order-detail.component';
 
@@ -80,7 +79,7 @@ const LABELS: Record<OrderStatus, string> = {
                   <span class="source" [class.api]="o.source === 'Api'">{{ o.source === 'Erp' ? 'ERP' : 'Web' }}</span>
                   {{ o.externalId ?? '#' + o.id.slice(0, 8) }}
                 </div>
-                <div class="cell-sub">{{ o.createdAtUtc + 'Z' | date: 'd. MMM yyyy, HH:mm' : undefined : 'da' }}</div>
+                <div class="cell-sub">{{ o.createdAtUtc | date: 'd. MMM yyyy, HH:mm' : undefined : 'da' }}</div>
               </td>
               <td>{{ o.customerEmail }}</td>
               <td>
@@ -179,25 +178,11 @@ export class OrdersComponent implements OnInit {
     });
   }
 
-  // The API has no "counts per status" endpoint, so ask for pageSize=1 per
-  // status and read totalCount. Five tiny queries - fine at this scale; with
-  // more traffic I'd add a dedicated summary endpoint.
   private loadCounts() {
-    const count = (status?: OrderStatus) => {
-      let params = new HttpParams().set('pageSize', 1);
-      if (status) params = params.set('status', status);
-      return this.http.get<PagedResult<Order>>('/api/orders', { params }).pipe(map(r => r.totalCount));
-    };
-
-    forkJoin({
-      all: count(),
-      Pending: count('Pending'),
-      Confirmed: count('Confirmed'),
-      Shipped: count('Shipped'),
-      Cancelled: count('Cancelled'),
-    }).subscribe(({ all, ...byStatus }) => {
-      this.allCount.set(all);
-      this.counts.set(byStatus);
+    // one GROUP BY on the server (scoped to the user's own orders unless admin)
+    this.http.get<OrderStats>('/api/orders/stats').subscribe(st => {
+      this.allCount.set(st.total);
+      this.counts.set({ Pending: st.pending, Confirmed: st.confirmed, Shipped: st.shipped, Cancelled: st.cancelled });
     });
   }
 

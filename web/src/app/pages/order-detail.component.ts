@@ -25,7 +25,7 @@ import { Order } from '../core/models';
               <dt>Status</dt><dd><span class="badge" [attr.data-status]="o.status">{{ labels[o.status] }}</span></dd>
               <dt>Kunde</dt><dd>{{ o.customerEmail }}</dd>
               <dt>Kilde</dt><dd>{{ o.source === 'Erp' ? 'ERP-import' : 'Webshop' }}</dd>
-              <dt>Oprettet</dt><dd>{{ o.createdAtUtc + 'Z' | date: 'd. MMMM yyyy, HH:mm' : undefined : 'da' }}</dd>
+              <dt>Oprettet</dt><dd>{{ o.createdAtUtc | date: 'd. MMMM yyyy, HH:mm' : undefined : 'da' }}</dd>
               <dt>Ordre-id</dt><dd><code style="font-size:.75rem">{{ o.id }}</code></dd>
             </dl>
 

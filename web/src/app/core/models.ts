@@ -40,3 +40,41 @@ export interface ProblemDetails {
   detail?: string;
   errors?: Record<string, string[]>;
 }
+
+export interface OrderStats {
+  total: number;
+  pending: number;
+  confirmed: number;
+  shipped: number;
+  cancelled: number;
+}
+
+export interface StockMovement {
+  id: number;
+  change: number;
+  stockAfter: number;
+  reason: 'Initial' | 'Restock' | 'OrderReserved' | 'OrderCancelled';
+  orderId: string | null;
+  createdAtUtc: string;
+  createdBy: string;
+}
+
+export interface Dashboard {
+  orders: OrderStats;
+  revenueTotal: number;
+  revenueLast7Days: number;
+  last7Days: { date: string; orders: number; revenue: number }[];
+  lowStock: { id: string; sku: string; name: string; stockQuantity: number }[];
+  openFailedImports: number;
+}
+
+export interface FailedImport {
+  id: string;
+  externalId: string;
+  customerEmail: string;
+  lines: { sku: string; quantity: number }[];
+  reason: string;
+  attempts: number;
+  firstFailedAtUtc: string;
+  lastAttemptAtUtc: string;
+}

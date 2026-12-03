@@ -16,8 +16,17 @@ import { IconComponent } from './core/icon.component';
           </div>
 
           <nav>
+            @if (auth.isAdmin()) {
+              <a routerLink="/overview" routerLinkActive="active"><app-icon name="grid" /> Oversigt</a>
+            }
+            @if (!auth.isAdmin()) {
+              <a routerLink="/orders/new" routerLinkActive="active"><app-icon name="bag" /> Butik</a>
+            }
             <a routerLink="/products" routerLinkActive="active"><app-icon name="box" /> Produkter</a>
-            <a routerLink="/orders" routerLinkActive="active"><app-icon name="cart" /> Ordrer</a>
+            <a routerLink="/orders" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><app-icon name="cart" /> Ordrer</a>
+            @if (auth.isAdmin()) {
+              <a routerLink="/integration" routerLinkActive="active"><app-icon name="plug" /> Integration</a>
+            }
           </nav>
 
           <div class="me">

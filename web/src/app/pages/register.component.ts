@@ -61,7 +61,7 @@ export class RegisterComponent {
     this.busy.set(true);
     this.error.set('');
     this.auth.register(this.email, this.password).subscribe({
-      next: () => this.router.navigate(['/products']),
+      next: () => this.router.navigateByUrl('/'),
       error: err => {
         this.error.set(errorMessage(err));
         this.busy.set(false);

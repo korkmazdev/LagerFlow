@@ -7,6 +7,7 @@ import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
 import { Product } from '../core/models';
 import { ProductFormComponent, RestockComponent } from './product-dialogs.component';
+import { StockHistoryComponent } from './stock-history.component';
 
 interface ODataResponse<T> {
   '@odata.count'?: number;
@@ -18,7 +19,7 @@ const METER_FULL = 60; // stock level that fills the bar completely
 
 @Component({
   selector: 'app-products',
-  imports: [FormsModule, CurrencyPipe, DecimalPipe, IconComponent, ProductFormComponent, RestockComponent],
+  imports: [FormsModule, CurrencyPipe, DecimalPipe, IconComponent, ProductFormComponent, RestockComponent, StockHistoryComponent],
   template: `
     <div class="page-head">
       <div>
@@ -92,6 +93,7 @@ const METER_FULL = 60; // stock level that fills the bar completely
               </td>
               @if (auth.isAdmin()) {
                 <td class="actions">
+ <button class="ghost sm" title="Lagerhistorik" (click)="dialog.set({ kind: 'history', product: p })"><app-icon name="history" [size]="14" /></button>
                   <button class="ghost sm" title="Rediger" (click)="dialog.set({ kind: 'edit', product: p })"><app-icon name="edit" [size]="14" /></button>
                   <button class="ghost sm" (click)="dialog.set({ kind: 'restock', product: p })"><app-icon name="plus" [size]="14" /> Lager</button>
                 </td>
@@ -107,6 +109,7 @@ const METER_FULL = 60; // stock level that fills the bar completely
     @switch (dialog()?.kind) {
       @case ('create') { <app-product-form (saved)="afterSave()" (closed)="dialog.set(null)" /> }
       @case ('edit') { <app-product-form [product]="dialog()!.product!" (saved)="afterSave()" (closed)="dialog.set(null)" /> }
+      @case ('history') { <app-stock-history [product]="dialog()!.product!" (closed)="dialog.set(null)" /> }
       @case ('restock') { <app-restock [product]="dialog()!.product!" (saved)="afterSave()" (closed)="dialog.set(null)" /> }
     }
   `,
@@ -167,7 +170,7 @@ export class ProductsComponent implements OnInit {
     });
   }
 
-  dialog = signal<{ kind: 'create' | 'edit' | 'restock'; product?: Product } | null>(null);
+  dialog = signal<{ kind: 'create' | 'edit' | 'restock' | 'history'; product?: Product } | null>(null);
 
   afterSave() {
     this.dialog.set(null);
