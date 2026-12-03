@@ -29,6 +29,10 @@ public class UsersController(UserAdminService users) : ControllerBase
     public async Task<ActionResult<UserDto>> Disable(Guid id, CancellationToken ct) =>
         Ok(await users.DisableAsync(id, ct));
 
+    [HttpPost("{id:guid}/reset-mfa")]
+    public async Task<ActionResult<UserDto>> ResetMfa(Guid id, CancellationToken ct) =>
+        Ok(await users.ResetMfaAsync(id, ct));
+
     [HttpPost("{id:guid}/enable")]
     public async Task<ActionResult<UserDto>> Enable(Guid id, CancellationToken ct) =>
         Ok(await users.EnableAsync(id, ct));
