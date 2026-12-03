@@ -28,13 +28,28 @@ public class AuthController(AuthService auth) : ControllerBase
         return SignIn(await auth.RegisterAsync(req, ct));
     }
 
+    public record MfaRequiredResponse(bool MfaRequired, string ChallengeToken);
+
+    /// <summary>Returns <see cref="AuthResponse"/>, or <see cref="MfaRequiredResponse"/> when the account has 2FA.</summary>
     [HttpPost("login")]
     [AllowAnonymous, EnableRateLimiting(RateLimitPolicies.Auth)]
-    public async Task<ActionResult<AuthResponse>> Login(
+    public async Task<IActionResult> Login(
         LoginRequest req, IValidator<LoginRequest> validator, CancellationToken ct)
     {
         await validator.ValidateAndThrowAsync(req, ct);
-        return SignIn(await auth.LoginAsync(req, ct));
+        var result = await auth.LoginAsync(req, ct);
+        // no cookie until the second factor is done
+        if (result.MfaChallenge is not null) return Ok(new MfaRequiredResponse(true, result.MfaChallenge));
+        return SignIn(result.Session!);
+    }
+
+    [HttpPost("mfa/verify")]
+    [AllowAnonymous, EnableRateLimiting(RateLimitPolicies.Auth)]
+    public async Task<ActionResult<AuthResponse>> VerifyMfa(
+        MfaVerifyRequest req, IValidator<MfaVerifyRequest> validator, CancellationToken ct)
+    {
+        await validator.ValidateAndThrowAsync(req, ct);
+        return SignIn(await auth.VerifyMfaAsync(req, ct));
     }
 
     [HttpPost("refresh")]
@@ -86,7 +101,7 @@ public class AuthController(AuthService auth) : ControllerBase
     public async Task<ActionResult<MeResponse>> Me(CancellationToken ct) =>
         Ok(await auth.MeAsync(User.GetUserId(), ct));
 
-    private ActionResult<AuthResponse> SignIn(AuthResult result)
+    private OkObjectResult SignIn(AuthResult result)
     {
         RefreshCookie.Write(Response, result.RefreshToken, result.RefreshExpiresAtUtc, Request.IsHttps);
         return Ok(result.Response);
