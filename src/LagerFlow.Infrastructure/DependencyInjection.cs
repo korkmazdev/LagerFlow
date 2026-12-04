@@ -21,6 +21,19 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         services.AddScoped<IPasswordHasher, PasswordHasher>();
+
+        // HybridCache = in-process L1 + optional distributed L2, with stampede protection
+        // (100 requests for a cold key run the query once). With Redis configured, the API and
+        // the worker share the L2 and tag invalidations; without it (tests, quick local runs)
+        // it is just an in-memory cache.
+        var redis = config.GetConnectionString("Redis");
+        if (!string.IsNullOrWhiteSpace(redis))
+            services.AddStackExchangeRedisCache(o =>
+            {
+                o.Configuration = redis;
+                o.InstanceName = "lagerflow:";
+            });
+        services.AddHybridCache(o => o.MaximumPayloadBytes = 1024 * 1024);
         return services;
     }
 

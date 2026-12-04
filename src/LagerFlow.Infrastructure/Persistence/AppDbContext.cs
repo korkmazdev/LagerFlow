@@ -9,11 +9,12 @@ using LagerFlow.Domain.Products;
 using LagerFlow.Domain.Users;
 using LagerFlow.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace LagerFlow.Infrastructure.Persistence;
 
-public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser currentUser)
+public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser currentUser, HybridCache cache)
     : DbContext(options), IAppDbContext
 {
     public DbSet<Product> Products => Set<Product>();
@@ -52,7 +53,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
             entry.Entity.SetCreatedBy(currentUser.Name);
 
         WriteDomainEventsToOutbox();
-        return base.SaveChangesAsync(ct);
+        return SaveAndInvalidateAsync(ct);
+    }
+
+    private async Task<int> SaveAndInvalidateAsync(CancellationToken ct)
+    {
+        // Decided before saving - afterwards every entry is "Unchanged".
+        // Central on purpose: a new endpoint that changes orders can't forget to clear the cache.
+        var affectsDashboard = ChangeTracker.Entries()
+            .Any(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                      && e.Entity is Order or OrderLine or Product or FailedErpImport);
+
+        var result = await base.SaveChangesAsync(ct);
+
+        if (affectsDashboard)
+            await cache.RemoveByTagAsync(Application.Dashboard.DashboardService.CacheTag, ct);
+        return result;
     }
 
     private void WriteDomainEventsToOutbox()

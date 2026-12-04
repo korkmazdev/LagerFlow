@@ -1,6 +1,7 @@
 using LagerFlow.Application.Abstractions;
 using LagerFlow.Domain.Orders;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 
 namespace LagerFlow.Application.Dashboard;
 
@@ -18,8 +19,22 @@ public record DashboardDto(
     IReadOnlyList<LowStockDto> LowStock,
     int OpenFailedImports);
 
-public class DashboardService(IAppDbContext db, TimeProvider clock)
+public class DashboardService(IAppDbContext db, HybridCache cache, TimeProvider clock)
 {
+    /// <summary>Cache tag for everything derived from orders/products. Cleared by AppDbContext on every relevant save.</summary>
+    public const string CacheTag = "dashboard";
+
+    // The overview runs ~5 aggregate queries over all orders and is opened by every staff
+    // member, often left open and refreshed. Invalidation on write keeps it correct; the
+    // expiry is only a safety net.
+    private static readonly HybridCacheEntryOptions CacheOptions = new()
+    {
+        Expiration = TimeSpan.FromMinutes(5),
+        // short L1 lifetime: another process (the worker) may have invalidated the shared
+        // Redis entry, and the in-memory copy here can't know about that until it expires
+        LocalCacheExpiration = TimeSpan.FromSeconds(15)
+    };
+
     public const int LowStockThreshold = Domain.Products.Product.LowStockThreshold;
 
     // Revenue = confirmed + shipped. Pending orders might still be cancelled.
@@ -27,6 +42,15 @@ public class DashboardService(IAppDbContext db, TimeProvider clock)
 
     /// <param name="customerEmail">null = all orders (admin), otherwise only that customer's.</param>
     public async Task<OrderStatsDto> GetOrderStatsAsync(string? customerEmail, CancellationToken ct)
+    {
+        // only the "all orders" version is shared between users and worth caching
+        if (customerEmail is null)
+            return await cache.GetOrCreateAsync("dashboard:order-stats", async token => await CountOrdersAsync(null, token),
+                CacheOptions, [CacheTag], ct);
+        return await CountOrdersAsync(customerEmail, ct);
+    }
+
+    private async Task<OrderStatsDto> CountOrdersAsync(string? customerEmail, CancellationToken ct)
     {
         var query = db.Orders.AsNoTracking();
         if (customerEmail is not null)
@@ -42,12 +66,15 @@ public class DashboardService(IAppDbContext db, TimeProvider clock)
             Get(OrderStatus.Pending), Get(OrderStatus.Confirmed), Get(OrderStatus.Shipped), Get(OrderStatus.Cancelled));
     }
 
-    public async Task<DashboardDto> GetAsync(CancellationToken ct)
+    public async Task<DashboardDto> GetAsync(CancellationToken ct) =>
+        await cache.GetOrCreateAsync("dashboard:overview", async token => await ComputeAsync(token), CacheOptions, [CacheTag], ct);
+
+    private async Task<DashboardDto> ComputeAsync(CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         var from = today.AddDays(-6).ToDateTime(TimeOnly.MinValue);
 
-        var stats = await GetOrderStatsAsync(null, ct);
+        var stats = await CountOrdersAsync(null, ct);
 
         var revenueTotal = await db.Orders.AsNoTracking()
             .Where(o => Billable.Contains(o.Status))
