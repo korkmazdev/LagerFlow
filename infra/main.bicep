@@ -9,6 +9,9 @@
 param name string = 'lagerflow'
 param location string = resourceGroup().location
 
+@description('Region for Azure SQL. Separate because regions run out of capacity independently: on a student subscription one region may take Container Apps but no new SQL servers.')
+param sqlLocation string = location
+
 @description('Image tag to run (the git SHA the pipeline built).')
 param imageTag string = 'latest'
 param imageRegistry string = 'ghcr.io/korkmazdev'
@@ -30,7 +33,8 @@ param rabbitMqPassword string
 param erpApiKey string
 
 // SQL Server names are global across Azure, so add something unique to this resource group
-var suffix = uniqueString(resourceGroup().id)
+// (the region is part of it, so trying another region never collides with a failed attempt)
+var suffix = uniqueString(resourceGroup().id, sqlLocation)
 var sqlConnection = 'Server=tcp:${sql.properties.fullyQualifiedDomainName},1433;Database=${name};User ID=lagerflow;Password=${sqlAdminPassword};Encrypt=True;TrustServerCertificate=False;Connection Timeout=60'
 
 // ---------- database ----------
@@ -38,7 +42,7 @@ var sqlConnection = 'Server=tcp:${sql.properties.fullyQualifiedDomainName},1433;
 // worker polls the outbox every few seconds, so it would never pause and burn the free quota in days.
 resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
   name: '${name}-sql-${suffix}'
-  location: location
+  location: sqlLocation
   properties: {
     administratorLogin: 'lagerflow'
     administratorLoginPassword: sqlAdminPassword
@@ -55,7 +59,7 @@ resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
 
   resource db 'databases' = {
     name: name
-    location: location
+    location: sqlLocation
     sku: { name: 'Basic', tier: 'Basic' }
   }
 }
