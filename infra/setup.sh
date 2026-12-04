@@ -7,7 +7,10 @@
 set -euo pipefail
 
 RG=lagerflow
-LOCATION=${LOCATION:-swedencentral}   # close to Denmark; northeurope also works
+# Student subscriptions only allow Container Apps in some regions. If the deploy says
+# "cannot create Container App Environments in region ...", run again with another one:
+#   LOCATION=northeurope ./infra/setup.sh     (or westeurope, germanywestcentral, uksouth)
+LOCATION=${LOCATION:-northeurope}
 SECRETS=~/.lagerflow-secrets          # Cloud Shell keeps $HOME between sessions
 
 # Secrets are generated here and never leave Azure (they go into Container Apps secrets).
@@ -34,11 +37,12 @@ for p in Microsoft.App Microsoft.OperationalInsights Microsoft.Sql Microsoft.Man
   az provider register -n "$p" -o none
 done
 
-az group create -n "$RG" -l "$LOCATION" -o none
+# the group is only a folder; its own region doesn't matter, the resources go to $LOCATION
+az group show -n "$RG" -o none 2>/dev/null || az group create -n "$RG" -l "$LOCATION" -o none
 
-echo "Deploying infra/main.bicep (5-10 minutes)..."
+echo "Deploying infra/main.bicep to $LOCATION (5-10 minutes)..."
 out=$(az deployment group create -g "$RG" -f infra/main.bicep \
-  --parameters sqlAdminPassword="$SQL_PASSWORD" jwtSigningKey="$JWT_KEY" mfaEncryptionKey="$MFA_KEY" \
+  --parameters location="$LOCATION" sqlAdminPassword="$SQL_PASSWORD" jwtSigningKey="$JWT_KEY" mfaEncryptionKey="$MFA_KEY" \
                adminPassword="$ADMIN_PASSWORD" rabbitMqPassword="$RABBIT_PASSWORD" erpApiKey="$ERP_KEY" \
   --query properties.outputs -o json)
 
