@@ -52,6 +52,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npx ng test --watch=false
       - run: npx ng build --configuration production
       - name: Audit dependencies
         run: npm audit --omit=dev --audit-level=high
