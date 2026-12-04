@@ -1,6 +1,7 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, input, OnInit, output, signal } from '@angular/core';
+import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
 import { Order } from '../core/models';
@@ -21,6 +22,19 @@ import { Order } from '../core/models';
           <div class="body"><p class="error">{{ error() }}</p></div>
         } @else if (order(); as o) {
           <div class="body">
+            @if (o.status === 'Cancelled') {
+              <p class="cancel-note"><app-icon name="x" [size]="16" /> Ordren er annulleret, og varerne er lagt tilbage på lager.</p>
+            } @else {
+              <!-- We only store the current status, not when each step happened, so the steps have no times. -->
+              <ol class="steps">
+                @for (s of steps; track s.status; let i = $index) {
+                  <li [class.done]="i < stepIndex(o)" [class.now]="i === stepIndex(o)">
+                    <span class="dot"><app-icon [name]="s.icon" [size]="14" /></span>
+                    <span>{{ s.label }}</span>
+                  </li>
+                }
+              </ol>
+            }
             <dl class="kv">
               <dt>Status</dt><dd><span class="badge" [attr.data-status]="o.status">{{ labels[o.status] }}</span></dd>
               <dt>Kunde</dt><dd>{{ o.customerEmail }}</dd>
@@ -31,18 +45,22 @@ import { Order } from '../core/models';
 
             <div class="lines">
               <table>
-                <thead><tr><th>Vare</th><th class="num">Antal</th><th class="num">Stk.pris</th><th class="num">Beløb</th></tr></thead>
+                <thead><tr><th>Vare</th>@if (staff()) { <th>Plads</th> }<th class="num">Antal</th><th class="num">Stk.pris</th><th class="num">Beløb</th></tr></thead>
                 <tbody>
                   @for (l of o.lines; track l.sku) {
                     <tr>
-                      <td><span class="sku">{{ l.sku }}</span></td>
+                      <td>
+                        <div class="cell-main">{{ l.name ?? l.sku }}</div>
+                        <span class="sku">{{ l.sku }}</span>
+                      </td>
+                      @if (staff()) { <td><span class="loc">{{ l.location ?? '–' }}</span></td> }
                       <td class="num">{{ l.quantity }}</td>
                       <td class="num">{{ l.unitPrice | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td>
                       <td class="num">{{ l.unitPrice * l.quantity | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td>
                     </tr>
                   }
                 </tbody>
-                <tfoot><tr><td colspan="3">Total</td><td class="num">{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td></tr></tfoot>
+                <tfoot><tr><td [attr.colspan]="staff() ? 4 : 3">Total</td><td class="num">{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</td></tr></tfoot>
               </table>
             </div>
             <p class="muted" style="margin:0;font-size:.8rem">
@@ -62,6 +80,21 @@ export class OrderDetailComponent implements OnInit {
 
   order = signal<Order | null>(null);
   error = signal('');
+  // where the stock sits is only interesting for the people picking it
+  protected staff = () => this.auth.can('orders.process');
+  private auth = inject(AuthService);
+
+  readonly steps = [
+    { status: 'Pending', label: 'Modtaget', icon: 'clock' },
+    { status: 'Confirmed', label: 'Bekræftet', icon: 'check' },
+    { status: 'Picked', label: 'Pakkes', icon: 'package' },
+    { status: 'Shipped', label: 'Afsendt', icon: 'truck' },
+  ];
+  // "Pakkes" is not a status of its own: a confirmed order is on the pick list, i.e. being packed
+  stepIndex(o: Order) {
+    return o.status === 'Pending' ? 0 : o.status === 'Confirmed' ? 2 : 3;
+  }
+
   readonly labels = { Pending: 'Afventer', Confirmed: 'Bekræftet', Shipped: 'Afsendt', Cancelled: 'Annulleret' };
 
   ngOnInit() {

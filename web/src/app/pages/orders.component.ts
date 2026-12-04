@@ -1,12 +1,14 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
-import { Order, OrderStats, OrderStatus, PagedResult } from '../core/models';
+import { BatchResult, Order, OrderStats, OrderStatus, PagedResult } from '../core/models';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { OrderDetailComponent } from './order-detail.component';
+import { PickListComponent } from './pick-list.component';
 
 const LABELS: Record<OrderStatus, string> = {
   Pending: 'Afventer',
@@ -17,7 +19,7 @@ const LABELS: Record<OrderStatus, string> = {
 
 @Component({
   selector: 'app-orders',
-  imports: [CurrencyPipe, DatePipe, IconComponent, RouterLink, OrderDetailComponent],
+  imports: [CurrencyPipe, DatePipe, FormsModule, IconComponent, RouterLink, OrderDetailComponent, PickListComponent],
   template: `
     <div class="page-head">
       <div>
@@ -26,9 +28,16 @@ const LABELS: Record<OrderStatus, string> = {
       </div>
       <div class="tools">
         <button class="ghost" (click)="refresh()"><app-icon name="refresh" [size]="16" /> Opdater</button>
+        @if (staff()) {
+          <button class="ghost" (click)="showPickList.set(true)"><app-icon name="clipboard" [size]="16" /> Plukliste</button>
+        }
         <a routerLink="/orders/new"><button><app-icon name="plus" [size]="16" /> Ny ordre</button></a>
       </div>
     </div>
+
+    @if (notice()) {
+      <p class="success-msg"><app-icon name="check" [size]="16" /> {{ notice() }}</p>
+    }
 
     @if (justCreated()) {
       <p class="success-msg"><app-icon name="check" [size]="16" /> Tak! Din ordre er modtaget, og varerne er reserveret.</p>
@@ -62,18 +71,54 @@ const LABELS: Record<OrderStatus, string> = {
         <div class="tabs">
           <button [class.active]="status() === null" (click)="setStatus(null)">Alle<span class="count">{{ allCount() }}</span></button>
           @for (s of statuses; track s) {
-            <button [class.active]="status() === s" (click)="setStatus(s)">{{ label(s) }}</button>
+            <button [class.active]="status() === s" (click)="setStatus(s)">{{ label(s) }}<span class="count">{{ counts()[s] }}</span></button>
           }
         </div>
+        @if (staff()) {
+          <div class="filters">
+            <div class="search">
+              <app-icon name="search" [size]="16" />
+              <input placeholder="E-mail, ordrenr. eller #id…" [(ngModel)]="search" (ngModelChange)="searchChanged()" />
+            </div>
+            <select [(ngModel)]="source" (ngModelChange)="setStatus(status())" aria-label="Kilde">
+              <option value="">Alle kilder</option>
+              <option value="Api">Webshop</option>
+              <option value="Erp">ERP</option>
+            </select>
+          </div>
+        }
       </div>
+
+      @if (selectedIds().size) {
+        <div class="bulk-bar">
+          <b>{{ selectedIds().size }} valgt</b>
+          <button class="sm" [disabled]="busy()" (click)="confirmSelected()"><app-icon name="check" [size]="14" /> Bekræft valgte</button>
+          <button class="ghost sm" (click)="selectedIds.set(emptySet())">Ryd valg</button>
+        </div>
+      }
 
       <table>
         <thead>
-          <tr><th>Ordre</th><th>Kunde</th><th>Varer</th><th class="num">Total</th><th>Status</th><th></th></tr>
+          <tr>
+            @if (staff()) {
+              <th class="tick"><input type="checkbox" [checked]="allPendingSelected()" [disabled]="!pendingOnPage().length"
+                                      (change)="toggleAll()" title="Vælg alle afventende på siden" /></th>
+            }
+            <th>Ordre</th>
+            @if (staff()) { <th>Kunde</th> }
+            <th>Varer</th><th class="num">Total</th><th>Status</th><th></th>
+          </tr>
         </thead>
         <tbody>
           @for (o of orders(); track o.id) {
-            <tr class="clickable" (click)="selected.set(o.id)">
+            <tr class="clickable" [class.picked]="selectedIds().has(o.id)" (click)="selected.set(o.id)">
+              @if (staff()) {
+                <td class="tick" (click)="$event.stopPropagation()">
+                  @if (o.status === 'Pending') {
+                    <input type="checkbox" [checked]="selectedIds().has(o.id)" (change)="toggle(o.id)" />
+                  }
+                </td>
+              }
               <td>
                 <div class="cell-main">
                   <span class="source" [class.api]="o.source === 'Api'">{{ o.source === 'Erp' ? 'ERP' : 'Web' }}</span>
@@ -81,14 +126,20 @@ const LABELS: Record<OrderStatus, string> = {
                 </div>
                 <div class="cell-sub">{{ o.createdAtUtc | date: 'd. MMM yyyy, HH:mm' : undefined : 'da' }}</div>
               </td>
-              <td>{{ o.customerEmail }}</td>
+              @if (staff()) { <td>{{ o.customerEmail }}</td> }
               <td>
                 @for (l of o.lines; track l.sku) {
                   <div><span class="muted">{{ l.quantity }}×</span> <span class="sku">{{ l.sku }}</span></div>
                 }
               </td>
               <td class="num"><b>{{ o.total | currency: 'DKK' : 'symbol' : '1.2-2' : 'da' }}</b></td>
-              <td><span class="badge" [attr.data-status]="o.status">{{ label(o.status) }}</span></td>
+              <td>
+                <span class="badge" [attr.data-status]="o.status">{{ label(o.status) }}</span>
+                @if (!staff() && o.status !== 'Cancelled') {
+                  <!-- customers get a small tracker instead of having to know what "Bekræftet" means -->
+                  <div class="track" [attr.data-step]="step(o.status)"><i></i><i></i><i></i></div>
+                }
+              </td>
               <td class="actions" (click)="$event.stopPropagation()">
                 @if (auth.can('orders.process') && o.status === 'Pending') {
                   <button class="sm" (click)="act(o, 'confirm')"><app-icon name="check" [size]="14" /> Bekræft</button>
@@ -102,7 +153,9 @@ const LABELS: Record<OrderStatus, string> = {
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="6" class="empty">Ingen ordrer her endnu.</td></tr>
+            <tr><td colspan="7" class="empty">
+              {{ search || source ? 'Ingen ordrer matcher din søgning.' : 'Ingen ordrer her endnu.' }}
+            </td></tr>
           }
         </tbody>
       </table>
@@ -118,6 +171,10 @@ const LABELS: Record<OrderStatus, string> = {
 
     @if (selected(); as id) {
       <app-order-detail [orderId]="id" (closed)="selected.set(null)" />
+    }
+
+    @if (showPickList()) {
+      <app-pick-list (closed)="showPickList.set(false)" />
     }
   `,
 })
@@ -137,10 +194,26 @@ export class OrdersComponent implements OnInit {
   allCount = signal(0);
   error = signal('');
 
+  search = '';
+  source: '' | 'Api' | 'Erp' = '';
+  busy = signal(false);
+  notice = signal('');
+  showPickList = signal(false);
+  selectedIds = signal(new Set<string>());
+  staff = computed(() => this.auth.can('orders.process'));
+  pendingOnPage = computed(() => this.orders().filter(o => o.status === 'Pending'));
+  allPendingSelected = computed(() => {
+    const pending = this.pendingOnPage();
+    return pending.length > 0 && pending.every(o => this.selectedIds().has(o.id));
+  });
+  private searchTimer?: ReturnType<typeof setTimeout>;
+
   selected = signal<string | null>(null);
   justCreated = signal(!!inject(ActivatedRoute).snapshot.queryParamMap.get('created'));
 
   label = (s: OrderStatus) => LABELS[s];
+  emptySet = () => new Set<string>();
+  step = (s: OrderStatus) => (s === 'Pending' ? 1 : s === 'Confirmed' ? 2 : 3);
 
   ngOnInit() {
     this.refresh();
@@ -154,11 +227,50 @@ export class OrdersComponent implements OnInit {
   setStatus(s: OrderStatus | null) {
     this.status.set(s);
     this.page.set(1);
+    this.selectedIds.set(new Set());
     this.load();
+  }
+
+  // wait until the user stops typing instead of firing a request per key
+  searchChanged() {
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.setStatus(this.status()), 300);
+  }
+
+  toggle(id: string) {
+    this.selectedIds.update(set => {
+      const next = new Set(set);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  toggleAll() {
+    const ids = this.pendingOnPage().map(o => o.id);
+    this.selectedIds.set(this.allPendingSelected() ? new Set() : new Set(ids));
+  }
+
+  confirmSelected() {
+    this.busy.set(true);
+    this.http.post<BatchResult[]>('/api/orders/confirm', { ids: [...this.selectedIds()] }).subscribe({
+      next: results => {
+        const ok = results.filter(r => r.succeeded).length;
+        const failed = results.length - ok;
+        this.notice.set(`${ok} ordrer bekræftet` + (failed ? `, ${failed} kunne ikke bekræftes (status ændret i mellemtiden).` : '.'));
+        this.selectedIds.set(new Set());
+        this.busy.set(false);
+        this.refresh();
+      },
+      error: err => {
+        this.error.set(errorMessage(err));
+        this.busy.set(false);
+      },
+    });
   }
 
   go(delta: number) {
     this.page.update(p => p + delta);
+    this.selectedIds.set(new Set());
     this.load();
   }
 
@@ -166,6 +278,8 @@ export class OrdersComponent implements OnInit {
     let params = new HttpParams().set('page', this.page()).set('pageSize', this.pageSize);
     const s = this.status();
     if (s) params = params.set('status', s);
+    if (this.search.trim()) params = params.set('search', this.search.trim());
+    if (this.source) params = params.set('source', this.source);
 
     this.http.get<PagedResult<Order>>('/api/orders', { params }).subscribe({
       next: res => {
