@@ -16,16 +16,27 @@ xUnit · Testcontainers · Angular 22 · TypeScript · Vitest · Docker · nginx
 
 ## What it does
 
-- **Products / stock** – admins manage the catalogue, everyone can query it through OData
-  (`/odata/Products?$filter=StockQuantity lt 10&$orderby=Name`).
-- **Orders** – users place orders, stock is reserved immediately and released again on cancel.
-  An order goes `Pending → Confirmed → Shipped` (or `Cancelled`).
-- **Dashboard** – Angular 22 frontend (in Danish): sign up / log in, browse stock and handle orders.
-  New accounts always get the `User` role, admin actions are only shown to admins (and enforced by the API).
+- **Products / stock** – categories, warehouse shelf locations (`A-01-2` = aisle-rack-shelf) and a
+  reorder point per product. Staff query the catalogue through OData
+  (`/odata/Products?$filter=StockQuantity lt ReorderPoint&$orderby=Location`) and can export it as CSV.
+- **Shop** – customers browse by category and order. They get their own endpoint (`/api/shop/products`)
+  that leaves out internal data: no shelf locations, reorder points or exact stock, only "in stock" /
+  "3 left". The cart is kept in the browser per user, prices always come from the API.
+- **Orders** – stock is reserved when the order is placed and released again on cancel.
+  An order goes `Pending → Confirmed → Shipped` (or `Cancelled`). Staff can search, confirm many orders
+  at once (each in its own transaction, so one bad order doesn't block the rest) and print a
+  **pick list**: everything to pick for the confirmed orders, summed per product and sorted by shelf,
+  so the picker walks the warehouse once.
+- **Dashboard** – Angular 22 frontend (in Danish). New accounts always get the `User` role; what
+  staff see is decided by permissions, and enforced by the API, not only hidden in the UI.
 
-  | Orders | Stock history |
+  | Products | Shop |
   |---|---|
-  | ![Orders](docs/images/dashboard-orders.png) | ![Stock history](docs/images/dashboard-stock-history.png) |
+  | ![Products](docs/images/dashboard-products.png) | ![Shop](docs/images/shop.png) |
+  | **Orders** | **Pick list** |
+  | ![Orders](docs/images/dashboard-orders.png) | ![Pick list](docs/images/pick-list.png) |
+  | **Order detail** | **Stock history** |
+  | ![Order detail](docs/images/order-detail.png) | ![Stock history](docs/images/dashboard-stock-history.png) |
 
 - **Stock ledger** – every stock change is stored as a movement (who, why, which order, stock after),
   so you can always answer "why do we have 3 left?". Admins see it per product.
