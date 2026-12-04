@@ -26,6 +26,9 @@ const KNOWN: Record<string, string> = {
   'Restock quantity must be positive.': 'Antallet skal være større end 0.',
   'Quantity must be positive.': 'Antallet skal være større end 0.',
   'Price cannot be negative.': 'Prisen kan ikke være negativ.',
+  'Location must look like A-03-2 (aisle-rack-shelf).': 'Placeringen skal skrives som A-03-2 (gang-reol-hylde).',
+  'Reorder point cannot be negative.': 'Genbestillingspunktet kan ikke være negativt.',
+  'Unknown category.': 'Ukendt kategori.',
 };
 
 // messages with values in them

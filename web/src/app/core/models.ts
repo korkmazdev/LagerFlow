@@ -67,6 +67,10 @@ export interface Product {
   name: string;
   price: number;
   stockQuantity: number;
+  category: string;
+  description: string | null;
+  location: string | null; // shelf, e.g. "A-01-1"
+  reorderPoint: number;
 }
 
 export type OrderStatus = 'Pending' | 'Confirmed' | 'Shipped' | 'Cancelled';
@@ -79,7 +83,39 @@ export interface Order {
   status: OrderStatus;
   createdAtUtc: string;
   total: number;
-  lines: { sku: string; unitPrice: number; quantity: number }[];
+  lines: OrderLine[];
+}
+
+/** name/location are only filled in on GET /api/orders/{id}. */
+export interface OrderLine {
+  sku: string;
+  unitPrice: number;
+  quantity: number;
+  name?: string | null;
+  location?: string | null;
+}
+
+export interface PickListLine {
+  location: string | null;
+  sku: string;
+  name: string;
+  quantity: number;
+  orderCount: number;
+  inStock: number;
+}
+
+export interface PickList {
+  generatedAtUtc: string;
+  orderCount: number;
+  itemCount: number;
+  lines: PickListLine[];
+  orderIds: string[];
+}
+
+export interface BatchResult {
+  id: string;
+  succeeded: boolean;
+  error: string | null;
 }
 
 export interface PagedResult<T> {
@@ -118,7 +154,7 @@ export interface Dashboard {
   revenueTotal: number;
   revenueLast7Days: number;
   last7Days: { date: string; orders: number; revenue: number }[];
-  lowStock: { id: string; sku: string; name: string; stockQuantity: number }[];
+  lowStock: { id: string; sku: string; name: string; stockQuantity: number; reorderPoint: number }[];
   openFailedImports: number;
 }
 
