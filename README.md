@@ -14,6 +14,8 @@ xUnit · Testcontainers · Angular 22 · TypeScript · Vitest · Docker · nginx
 
 ![Admin overview](docs/images/dashboard-overview.png)
 
+Runs on Azure Container Apps + Azure SQL, deployed from GitHub Actions with OIDC — see [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## What it does
 
 - **Products / stock** – categories, warehouse shelf locations (`A-01-2` = aisle-rack-shelf) and a

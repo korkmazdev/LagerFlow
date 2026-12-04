@@ -57,13 +57,77 @@ jobs:
       - name: Audit dependencies
         run: npm audit --omit=dev --audit-level=high
 
+  # Builds every image. On main they're also pushed to GitHub Container Registry (free for
+  # public repos), tagged with the commit SHA so a deploy always says exactly what runs.
   docker:
     runs-on: ubuntu-latest
     needs: [build-and-test, web]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { image: lagerflow-api, file: src/LagerFlow.Api/Dockerfile, context: . }
+          - { image: lagerflow-worker, file: src/LagerFlow.Worker/Dockerfile, context: . }
+          - { image: lagerflow-fake-erp, file: tools/LagerFlow.FakeErp/Dockerfile, context: . }
+          - { image: lagerflow-web, file: web/Dockerfile, context: web }
     steps:
       - uses: actions/checkout@v4
-      - name: Build images
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # Rolls the new images out to Azure Container Apps. Logs in with OIDC (a federated credential on
+  # a managed identity, see infra/main.bicep), so no Azure password is stored in GitHub.
+  # Skipped until the AZURE_* repository variables exist, so CI works without Azure too.
+  deploy:
+    runs-on: ubuntu-latest
+    needs: docker
+    if: github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''
+    environment: production
+    concurrency: production # never two deploys at once
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Update container apps
         run: |
-          docker build -f src/LagerFlow.Api/Dockerfile -t lagerflow-api .
-          docker build -f src/LagerFlow.Worker/Dockerfile -t lagerflow-worker .
-          docker build -t lagerflow-web web
+          set -euo pipefail
+          rg=lagerflow
+          tag=${{ github.sha }}
+          registry=ghcr.io/${{ github.repository_owner }}
+          # api first: it runs the migrations the worker depends on
+          az containerapp update -g $rg -n lagerflow-api    --image $registry/lagerflow-api:$tag -o none
+          az containerapp update -g $rg -n lagerflow-worker --container-name worker --image $registry/lagerflow-worker:$tag -o none
+          az containerapp update -g $rg -n lagerflow-erp    --image $registry/lagerflow-fake-erp:$tag -o none
+          az containerapp update -g $rg -n lagerflow-web    --image $registry/lagerflow-web:$tag -o none
+      - name: Smoke test
+        run: |
+          url=https://$(az containerapp show -g lagerflow -n lagerflow-web --query properties.configuration.ingress.fqdn -o tsv)
+          # the web app may be scaled to zero, so give it a moment to wake up
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' $url/api/shop/products || true)
+            [ "$code" = 401 ] && { echo "OK: $url answers (401 without a token is expected)"; exit 0; }
+            sleep 6
+          done
+          echo "Deployed, but $url did not answer as expected (last status: $code)"; exit 1
