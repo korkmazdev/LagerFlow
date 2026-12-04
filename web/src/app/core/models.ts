@@ -73,6 +73,18 @@ export interface Product {
   reorderPoint: number;
 }
 
+/** GET /api/shop/products - the customer's view, without internal stock data. */
+export interface ShopProduct {
+  id: string;
+  sku: string;
+  name: string;
+  price: number;
+  category: string;
+  description: string | null;
+  inStock: boolean;
+  fewLeft: number | null; // only set when nearly sold out
+}
+
 export type OrderStatus = 'Pending' | 'Confirmed' | 'Shipped' | 'Cancelled';
 
 export interface Order {

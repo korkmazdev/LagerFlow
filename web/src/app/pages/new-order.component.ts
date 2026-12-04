@@ -4,16 +4,15 @@ import { Component, computed, effect, inject, OnInit, signal } from '@angular/co
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
-import { CATEGORIES, category, normalizeProduct } from '../core/catalog';
+import { CATEGORIES, category } from '../core/catalog';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
-import { Order, Product } from '../core/models';
+import { Order, ShopProduct } from '../core/models';
 
 type Sort = 'name' | 'price-asc' | 'price-desc';
 
-// Below this many we tell the customer stock is running out. Not the reorder point:
-// that is a purchasing number and says nothing useful to a customer.
-const FEW_LEFT = 5;
+// The API allows up to 1000 per line (ERP bulk orders); in the web shop a typo shouldn't get that far.
+const MAX_PER_LINE = 50;
 
 @Component({
   selector: 'app-new-order',
@@ -57,11 +56,11 @@ const FEW_LEFT = 5;
         @for (p of visible(); track p.id) {
           @let c = cat_(p.category);
           @let left = available(p);
-          <div class="product-card" [class.out]="p.stockQuantity === 0">
+          <div class="product-card" [class.out]="!p.inStock">
             <div class="thumb" [style.--h]="c.hue">
               <app-icon [name]="c.icon" [size]="40" />
-              @if (p.stockQuantity === 0) { <span class="tag out">Udsolgt</span> }
-              @else if (p.stockQuantity <= fewLeft) { <span class="tag few">Kun {{ p.stockQuantity }} tilbage</span> }
+              @if (!p.inStock) { <span class="tag out">Udsolgt</span> }
+              @else if (p.fewLeft) { <span class="tag few">Kun {{ p.fewLeft }} tilbage</span> }
             </div>
             <div>
               <div class="cat-label">{{ c.label }}</div>
@@ -80,7 +79,7 @@ const FEW_LEFT = 5;
               </div>
             } @else {
               <button class="sm" [disabled]="left === 0" (click)="change(p, 1)">
-                <app-icon name="bag" [size]="14" /> {{ p.stockQuantity === 0 ? 'Ikke på lager' : 'Læg i kurv' }}
+                <app-icon name="bag" [size]="14" /> {{ p.inStock ? 'Læg i kurv' : 'Ikke på lager' }}
               </button>
             }
           </div>
@@ -137,10 +136,9 @@ export class NewOrderComponent implements OnInit {
   private router = inject(Router);
   private auth = inject(AuthService);
 
-  readonly fewLeft = FEW_LEFT;
   protected cat_ = category;
 
-  products = signal<Product[]>([]);
+  products = signal<ShopProduct[]>([]);
   // sku -> quantity. Only SKUs are kept, never prices: those always come fresh from the API.
   cart = signal<Record<string, number>>(this.restoreCart());
   search = signal('');
@@ -157,7 +155,7 @@ export class NewOrderComponent implements OnInit {
     const term = this.search().trim().toLowerCase();
     const list = this.products()
       .filter(p => !this.cat() || p.category === this.cat())
-      .filter(p => !this.inStockOnly() || p.stockQuantity > 0)
+      .filter(p => !this.inStockOnly() || p.inStock)
       .filter(p => !term || p.name.toLowerCase().includes(term) || p.sku.toLowerCase().includes(term));
     const sort = this.sort();
     return [...list].sort((a, b) =>
@@ -179,14 +177,14 @@ export class NewOrderComponent implements OnInit {
   }
 
   ngOnInit() {
-    this.http.get<{ value: unknown[] }>('/odata/Products?$orderby=Name').subscribe({
-      next: res => {
-        this.products.set(res.value.map(normalizeProduct));
+    this.http.get<ShopProduct[]>('/api/shop/products').subscribe({
+      next: list => {
+        this.products.set(list);
         // a saved cart may ask for more than is left now - trim it rather than fail at checkout
         this.cart.update(c => {
           const out: Record<string, number> = {};
           for (const p of this.products()) {
-            const q = Math.min(c[p.sku] ?? 0, p.stockQuantity);
+            const q = Math.min(c[p.sku] ?? 0, this.limit(p));
             if (q > 0) out[p.sku] = q;
           }
           return out;
@@ -196,19 +194,23 @@ export class NewOrderComponent implements OnInit {
     });
   }
 
-  inCart(p: Product) {
+  inCart(p: ShopProduct) {
     return this.cart()[p.sku] ?? 0;
   }
 
-  // Only a hint for the UI - stock can change before we submit, and the API
-  // is what actually reserves it (and rejects the order if it's gone).
-  available(p: Product) {
-    return p.stockQuantity - this.inCart(p);
+  // The shop doesn't know the exact stock, only "in stock" and "few left". So this is a
+  // hint; the API reserves the stock and says so if there isn't enough.
+  limit(p: ShopProduct) {
+    return !p.inStock ? 0 : p.fewLeft ?? MAX_PER_LINE;
   }
 
-  change(p: Product, delta: number) {
+  available(p: ShopProduct) {
+    return this.limit(p) - this.inCart(p);
+  }
+
+  change(p: ShopProduct, delta: number) {
     this.cart.update(c => {
-      const quantity = Math.min((c[p.sku] ?? 0) + delta, p.stockQuantity);
+      const quantity = Math.min((c[p.sku] ?? 0) + delta, this.limit(p));
       const { [p.sku]: _, ...rest } = c;
       return quantity > 0 ? { ...rest, [p.sku]: quantity } : rest;
     });

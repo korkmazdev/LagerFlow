@@ -15,6 +15,7 @@ namespace LagerFlow.Api.Controllers;
 /// Writes go through the normal REST endpoints below so validation
 /// and domain rules always run.
 /// </summary>
+[Authorize(Policy = Policies.DashboardView)] // staff only: locations, reorder points, exact stock
 public class ProductsODataController(ProductService products) : ODataController
 {
     [HttpGet("odata/Products")]
@@ -30,6 +31,7 @@ public class ProductsODataController(ProductService products) : ODataController
 public class ProductsController(ProductService products, StockHistoryService history) : ControllerBase
 {
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = Policies.DashboardView)]
     public async Task<ActionResult<ProductDto>> Get(Guid id, CancellationToken ct) =>
         Ok(await products.GetAsync(id, ct));
 
@@ -64,4 +66,15 @@ public class ProductsController(ProductService products, StockHistoryService his
     [Authorize(Policy = Policies.StockManage)]
     public async Task<ActionResult<ProductDto>> Restock(Guid id, RestockRequest req, CancellationToken ct) =>
         Ok(await products.RestockAsync(id, req.Quantity, ct));
+}
+
+/// <summary>The customer-facing catalogue. Any signed-in user; see ShopProductDto for what is left out.</summary>
+[ODataIgnored]
+[ApiController]
+[Route("api/shop/products")]
+public class ShopController(ProductService products) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<ShopProductDto>>> Get(CancellationToken ct) =>
+        Ok(await products.ShopAsync(ct));
 }

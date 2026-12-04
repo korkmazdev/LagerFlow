@@ -24,6 +24,28 @@ public class SecurityTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/odata/Products")]
+    [InlineData("/api/products/00000000-0000-0000-0000-000000000001")]
+    public async Task Customers_cannot_read_internal_product_data(string url)
+    {
+        var (client, _) = await factory.CreateUserClientAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Shop_catalogue_hides_locations_and_exact_stock()
+    {
+        var (client, _) = await factory.CreateUserClientAsync();
+
+        var json = await client.GetStringAsync("/api/shop/products");
+
+        Assert.Contains("\"inStock\"", json);
+        Assert.DoesNotContain("location", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("reorderPoint", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("stockQuantity", json, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task Normal_user_cannot_create_products()
     {

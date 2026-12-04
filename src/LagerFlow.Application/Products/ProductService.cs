@@ -62,8 +62,26 @@ public class UpdateProductValidator : AbstractValidator<UpdateProductRequest>
     }
 }
 
+/// <summary>
+/// What a customer gets to see. Shelf locations, reorder points and exact stock are internal
+/// (they tell a competitor how much we sell), so the shop only learns "in stock" and, when
+/// it's nearly gone, how many are left.
+/// </summary>
+public record ShopProductDto(
+    Guid Id, string Sku, string Name, decimal Price, string Category, string? Description, bool InStock, int? FewLeft);
+
 public class ProductService(IAppDbContext db)
 {
+    public const int FewLeftThreshold = 5;
+
+    public async Task<IReadOnlyList<ShopProductDto>> ShopAsync(CancellationToken ct) =>
+        await db.Products.AsNoTracking()
+            .OrderBy(p => p.Name)
+            .Select(p => new ShopProductDto(p.Id, p.Sku, p.Name, p.Price, p.Category, p.Description,
+                p.StockQuantity > 0,
+                p.StockQuantity > 0 && p.StockQuantity <= FewLeftThreshold ? p.StockQuantity : null))
+            .ToListAsync(ct);
+
     public IQueryable<ProductDto> Query() =>
         db.Products.AsNoTracking()
             .Select(p => new ProductDto

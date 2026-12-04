@@ -22,7 +22,9 @@ import { IconComponent } from './core/icon.component';
             @if (!auth.isStaff()) {
               <a routerLink="/orders/new" routerLinkActive="active"><app-icon name="bag" /> Butik</a>
             }
-            <a routerLink="/products" routerLinkActive="active"><app-icon name="box" /> Produkter</a>
+            @if (auth.isStaff()) {
+              <a routerLink="/products" routerLinkActive="active"><app-icon name="box" /> Produkter</a>
+            }
             <a routerLink="/orders" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"><app-icon name="cart" /> Ordrer</a>
             @if (auth.can('integration.manage')) {
               <a routerLink="/integration" routerLinkActive="active"><app-icon name="plug" /> Integration</a>

@@ -9,7 +9,7 @@ export const routes: Routes = [
     canActivate: [authGuard],
     children: [
       { path: 'overview', canActivate: [requires('dashboard.view')], loadComponent: () => import('./pages/overview.component').then(m => m.OverviewComponent) },
-      { path: 'products', loadComponent: () => import('./pages/products.component').then(m => m.ProductsComponent) },
+      { path: 'products', canActivate: [requires('dashboard.view')], loadComponent: () => import('./pages/products.component').then(m => m.ProductsComponent) },
       { path: 'orders/new', loadComponent: () => import('./pages/new-order.component').then(m => m.NewOrderComponent) },
       { path: 'orders', loadComponent: () => import('./pages/orders.component').then(m => m.OrdersComponent) },
       { path: 'integration', canActivate: [requires('integration.manage')], loadComponent: () => import('./pages/integration.component').then(m => m.IntegrationComponent) },
