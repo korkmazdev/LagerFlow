@@ -96,6 +96,13 @@ export interface Order {
   createdAtUtc: string;
   total: number;
   lines: OrderLine[];
+  history?: OrderStatusChange[] | null; // only on GET /api/orders/{id}
+}
+
+export interface OrderStatusChange {
+  status: OrderStatus;
+  atUtc: string;
+  changedBy: string | null; // null for customers; 'legacy' = order is older than the history
 }
 
 /** name/location are only filled in on GET /api/orders/{id}. */

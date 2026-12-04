@@ -4,7 +4,7 @@ import { Component, inject, input, OnInit, output, signal } from '@angular/core'
 import { AuthService } from '../core/auth.service';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
-import { Order } from '../core/models';
+import { Order, OrderStatus, OrderStatusChange } from '../core/models';
 
 /** Side panel with the full order. Loads it fresh from GET /api/orders/{id}. */
 @Component({
@@ -25,12 +25,13 @@ import { Order } from '../core/models';
             @if (o.status === 'Cancelled') {
               <p class="cancel-note"><app-icon name="x" [size]="16" /> Ordren er annulleret, og varerne er lagt tilbage på lager.</p>
             } @else {
-              <!-- We only store the current status, not when each step happened, so the steps have no times. -->
               <ol class="steps">
                 @for (s of steps; track s.status; let i = $index) {
+                  @let h = when(o, s.status);
                   <li [class.done]="i < stepIndex(o)" [class.now]="i === stepIndex(o)">
                     <span class="dot"><app-icon [name]="s.icon" [size]="14" /></span>
                     <span>{{ s.label }}</span>
+                    @if (h) { <span class="at">{{ h.changedBy === 'legacy' ? 'tid ukendt' : (h.atUtc | date: 'd. MMM HH:mm' : undefined : 'da') }}</span> }
                   </li>
                 }
               </ol>
@@ -42,6 +43,24 @@ import { Order } from '../core/models';
               <dt>Oprettet</dt><dd>{{ o.createdAtUtc | date: 'd. MMMM yyyy, HH:mm' : undefined : 'da' }}</dd>
               <dt>Ordre-id</dt><dd><code style="font-size:.75rem">{{ o.id }}</code></dd>
             </dl>
+
+            @if (staff() && o.history?.length) {
+              <h4 class="sub">Historik</h4>
+              <ol class="timeline compact">
+                @for (h of o.history; track $index) {
+                  <li>
+                    <span class="dot" [attr.data-status]="h.status"></span>
+                    <div>
+                      <div class="what">{{ labels[h.status] }}</div>
+                      <div class="when">
+                        {{ h.changedBy === 'legacy' ? 'Før historikken blev indført' : (h.atUtc | date: 'd. MMM yyyy, HH:mm' : undefined : 'da') }}
+                        @if (h.changedBy && h.changedBy !== 'legacy') { · {{ h.changedBy }} }
+                      </div>
+                    </div>
+                  </li>
+                }
+              </ol>
+            }
 
             <div class="lines">
               <table>
@@ -84,18 +103,21 @@ export class OrderDetailComponent implements OnInit {
   protected staff = () => this.auth.can('orders.process');
   private auth = inject(AuthService);
 
-  readonly steps = [
+  readonly steps: { status: OrderStatus; label: string; icon: string }[] = [
     { status: 'Pending', label: 'Modtaget', icon: 'clock' },
     { status: 'Confirmed', label: 'Bekræftet', icon: 'check' },
-    { status: 'Picked', label: 'Pakkes', icon: 'package' },
     { status: 'Shipped', label: 'Afsendt', icon: 'truck' },
   ];
-  // "Pakkes" is not a status of its own: a confirmed order is on the pick list, i.e. being packed
+
   stepIndex(o: Order) {
-    return o.status === 'Pending' ? 0 : o.status === 'Confirmed' ? 2 : 3;
+    return this.steps.findIndex(s => s.status === o.status);
   }
 
-  readonly labels = { Pending: 'Afventer', Confirmed: 'Bekræftet', Shipped: 'Afsendt', Cancelled: 'Annulleret' };
+  when(o: Order, status: OrderStatus): OrderStatusChange | undefined {
+    return o.history?.find(h => h.status === status);
+  }
+
+  readonly labels: Record<OrderStatus, string> = { Pending: 'Afventer', Confirmed: 'Bekræftet', Shipped: 'Afsendt', Cancelled: 'Annulleret' };
 
   ngOnInit() {
     this.http.get<Order>(`/api/orders/${this.orderId()}`).subscribe({

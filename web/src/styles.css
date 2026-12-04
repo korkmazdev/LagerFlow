@@ -511,3 +511,14 @@ tr.picked { background: var(--primary-soft); }
 .drawer .lines th, .drawer .lines td { padding: .6rem .55rem; }
 .drawer .lines th:first-child, .drawer .lines td:first-child { padding-left: 1rem; }
 .drawer .lines th:last-child, .drawer .lines td:last-child { padding-right: 1rem; }
+
+/* order detail: time under each step + the staff log */
+.steps .at { font-size: .7rem; font-weight: 400; color: var(--muted); }
+h4.sub { margin: 1.25rem 0 .6rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.timeline.compact li { padding-bottom: .7rem; }
+.timeline.compact li::before { left: 5px; top: 16px; }
+.timeline.compact .dot { width: 12px; height: 12px; margin-top: 4px; background: var(--muted); }
+.timeline.compact .dot[data-status="Pending"] { background: var(--warning); }
+.timeline.compact .dot[data-status="Confirmed"] { background: var(--info); }
+.timeline.compact .dot[data-status="Shipped"] { background: var(--success); }
+.timeline.compact .dot[data-status="Cancelled"] { background: var(--danger); }
