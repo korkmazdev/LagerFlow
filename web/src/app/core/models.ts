@@ -132,3 +132,14 @@ export interface FailedImport {
   firstFailedAtUtc: string;
   lastAttemptAtUtc: string;
 }
+
+export interface AppNotification {
+  id: number;
+  kind: 'CustomerEmail' | 'StaffAlert';
+  recipient: string | null;
+  title: string;
+  message: string;
+  eventType: string;
+  orderId: string | null;
+  createdAtUtc: string;
+}

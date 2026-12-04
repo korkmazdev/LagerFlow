@@ -4,7 +4,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
-import { Dashboard } from '../core/models';
+import { Dashboard, AppNotification } from '../core/models';
 
 @Component({
   selector: 'app-overview',
@@ -95,6 +95,29 @@ import { Dashboard } from '../core/models';
             }
           </div>
         </div>
+
+        <div class="card feed-card">
+          <div class="card-head">
+            <b>Seneste hændelser</b>
+            <span class="muted small" title="Skrives af workeren, når den modtager events fra RabbitMQ">via RabbitMQ</span>
+          </div>
+          <ul class="feed">
+            @for (n of feed(); track n.id) {
+              <li [attr.data-kind]="n.kind">
+                <span class="dot"></span>
+                <div>
+                  <div class="cell-main">{{ n.title }}</div>
+                  <div class="cell-sub">
+                    {{ n.kind === 'CustomerEmail' ? 'E-mail til ' + n.recipient : 'Lageradvarsel' }} ·
+                    {{ n.createdAtUtc | date: 'd. MMM, HH:mm' : undefined : 'da' }}
+                  </div>
+                </div>
+              </li>
+            } @empty {
+              <li class="empty">Ingen hændelser endnu.</li>
+            }
+          </ul>
+        </div>
       </div>
     }
   `,
@@ -103,6 +126,7 @@ export class OverviewComponent implements OnInit {
   private http = inject(HttpClient);
 
   data = signal<Dashboard | null>(null);
+  feed = signal<AppNotification[]>([]);
   error = signal('');
 
   private maxOrders = computed(() => Math.max(1, ...(this.data()?.last7Days.map(d => d.orders) ?? [1])));
@@ -133,6 +157,7 @@ export class OverviewComponent implements OnInit {
       },
       error: err => this.error.set(errorMessage(err)),
     });
+    this.http.get<AppNotification[]>('/api/notifications', { params: { take: 8 } }).subscribe(n => this.feed.set(n));
   }
 
   barHeight(n: number) {
