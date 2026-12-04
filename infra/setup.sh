@@ -9,8 +9,8 @@ set -euo pipefail
 RG=lagerflow
 # Student subscriptions only allow Container Apps in some regions. If the deploy says
 # "cannot create Container App Environments in region ...", run again with another one:
-#   LOCATION=northeurope ./infra/setup.sh     (or westeurope, germanywestcentral, uksouth)
-LOCATION=${LOCATION:-northeurope}
+#   LOCATION=norwayeast ./infra/setup.sh     (allowed: az policy assignment list --query "[].parameters.listOfAllowedLocations.value" -o tsv)
+LOCATION=${LOCATION:-germanywestcentral}
 SECRETS=~/.lagerflow-secrets          # Cloud Shell keeps $HOME between sessions
 
 # Secrets are generated here and never leave Azure (they go into Container Apps secrets).
