@@ -20,6 +20,7 @@ public enum OrderSource
 public class Order : AggregateRoot
 {
     private readonly List<OrderLine> _lines = [];
+    private readonly List<OrderStatusChange> _history = [];
 
     public Guid Id { get; private set; } = Guid.NewGuid();
 
@@ -32,6 +33,9 @@ public class Order : AggregateRoot
     public DateTime CreatedAtUtc { get; private set; } = DateTime.UtcNow;
 
     public IReadOnlyCollection<OrderLine> Lines => _lines;
+
+    /// <summary>Every status the order has had, oldest first. Status alone can't say when it was shipped.</summary>
+    public IReadOnlyCollection<OrderStatusChange> History => _history;
     public decimal Total => _lines.Sum(l => l.UnitPrice * l.Quantity);
 
     private Order() { } // EF
@@ -64,6 +68,7 @@ public class Order : AggregateRoot
     public void Place()
     {
         if (_lines.Count == 0) throw new DomainException("An order needs at least one line.");
+        _history.Add(new OrderStatusChange(OrderStatus.Pending));
         Raise(new OrderPlaced(Id, CustomerEmail, Total, Source.ToString()));
     }
 
@@ -71,15 +76,21 @@ public class Order : AggregateRoot
     {
         if (Status != OrderStatus.Pending) throw new DomainException($"Cannot confirm an order that is {Status}.");
         if (_lines.Count == 0) throw new DomainException("Cannot confirm an empty order.");
-        Status = OrderStatus.Confirmed;
+        ChangeStatus(OrderStatus.Confirmed);
         Raise(new OrderConfirmed(Id, CustomerEmail));
     }
 
     public void Ship()
     {
         if (Status != OrderStatus.Confirmed) throw new DomainException("Only confirmed orders can be shipped.");
-        Status = OrderStatus.Shipped;
+        ChangeStatus(OrderStatus.Shipped);
         Raise(new OrderShipped(Id, CustomerEmail));
+    }
+
+    private void ChangeStatus(OrderStatus status)
+    {
+        Status = status;
+        _history.Add(new OrderStatusChange(status));
     }
 
     /// <summary>Cancels the order. Caller must give back the stock (see OrderService).</summary>
@@ -87,9 +98,26 @@ public class Order : AggregateRoot
     {
         if (Status is OrderStatus.Shipped or OrderStatus.Cancelled)
             throw new DomainException($"Cannot cancel an order that is {Status}.");
-        Status = OrderStatus.Cancelled;
+        ChangeStatus(OrderStatus.Cancelled);
         Raise(new OrderCancelled(Id, CustomerEmail));
     }
+}
+
+public class OrderStatusChange
+{
+    public long Id { get; private set; }
+    public OrderStatus Status { get; private set; }
+    public DateTime AtUtc { get; private set; } = DateTime.UtcNow;
+
+    // Filled in by the DbContext when saved (like StockMovement.CreatedBy), so the domain
+    // doesn't need to know who is logged in. "system" for the ERP import.
+    public string ChangedBy { get; private set; } = "system";
+
+    private OrderStatusChange() { } // EF
+
+    internal OrderStatusChange(OrderStatus status) => Status = status;
+
+    public void SetChangedBy(string who) => ChangedBy = who;
 }
 
 public class OrderLine

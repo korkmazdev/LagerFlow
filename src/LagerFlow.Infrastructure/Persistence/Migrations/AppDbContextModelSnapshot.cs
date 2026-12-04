@@ -183,6 +183,37 @@ namespace LagerFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("OrderLine");
                 });
 
+            modelBuilder.Entity("LagerFlow.Domain.Orders.OrderStatusChange", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ChangedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId");
+
+                    b.ToTable("OrderStatusChanges", (string)null);
+                });
+
             modelBuilder.Entity("LagerFlow.Domain.Products.Product", b =>
                 {
                     b.Property<Guid>("Id")
@@ -532,6 +563,15 @@ namespace LagerFlow.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
+            modelBuilder.Entity("LagerFlow.Domain.Orders.OrderStatusChange", b =>
+                {
+                    b.HasOne("LagerFlow.Domain.Orders.Order", null)
+                        .WithMany("History")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("LagerFlow.Domain.Products.StockMovement", b =>
                 {
                     b.HasOne("LagerFlow.Domain.Products.Product", null)
@@ -561,6 +601,8 @@ namespace LagerFlow.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("LagerFlow.Domain.Orders.Order", b =>
                 {
+                    b.Navigation("History");
+
                     b.Navigation("Lines");
                 });
 

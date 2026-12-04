@@ -51,6 +51,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
         // the domain so Product doesn't need to know about the logged-in user.
         foreach (var entry in ChangeTracker.Entries<StockMovement>().Where(e => e.State == EntityState.Added))
             entry.Entity.SetCreatedBy(currentUser.Name);
+        foreach (var entry in ChangeTracker.Entries<OrderStatusChange>().Where(e => e.State == EntityState.Added))
+            entry.Entity.SetChangedBy(currentUser.Name);
 
         WriteDomainEventsToOutbox();
         return SaveAndInvalidateAsync(ct);

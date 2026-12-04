@@ -10,6 +10,10 @@ namespace LagerFlow.Application.Orders;
 /// <summary>Name and location are looked up from the product (the line itself only keeps SKU + price).</summary>
 public record OrderLineDto(string Sku, decimal UnitPrice, int Quantity, string? Name = null, string? Location = null);
 
+/// <param name="ChangedBy">Null for customers: who on the staff handled it is internal.</param>
+public record OrderStatusChangeDto(string Status, DateTime AtUtc, string? ChangedBy);
+
+/// <param name="History">Only filled in on GET /api/orders/{id}; the list doesn't need it.</param>
 public record OrderDto(
     Guid Id,
     string? ExternalId,
@@ -18,7 +22,8 @@ public record OrderDto(
     string Status,
     DateTime CreatedAtUtc,
     decimal Total,
-    IReadOnlyList<OrderLineDto> Lines);
+    IReadOnlyList<OrderLineDto> Lines,
+    IReadOnlyList<OrderStatusChangeDto>? History = null);
 
 public record OrderLineRequest(string Sku, int Quantity);
 
@@ -77,7 +82,7 @@ public class OrderService(IAppDbContext db)
     /// <param name="ownerEmail">If set, the order must belong to this customer (non-admin callers).</param>
     public async Task<OrderDto> GetAsync(Guid id, string? ownerEmail, CancellationToken ct)
     {
-        var order = await db.Orders.AsNoTracking().Include(o => o.Lines)
+        var order = await db.Orders.AsNoTracking().Include(o => o.Lines).Include(o => o.History)
             .FirstOrDefaultAsync(o => o.Id == id, ct);
 
         // Return 404 instead of 403 for other people's orders, so we don't
@@ -94,7 +99,11 @@ public class OrderService(IAppDbContext db)
         return dto with
         {
             Lines = order.Lines.Select(l => new OrderLineDto(l.Sku, l.UnitPrice, l.Quantity,
-                products.GetValueOrDefault(l.ProductId)?.Name, products.GetValueOrDefault(l.ProductId)?.Location)).ToList()
+                products.GetValueOrDefault(l.ProductId)?.Name,
+                ownerEmail is null ? products.GetValueOrDefault(l.ProductId)?.Location : null)).ToList(), // shelves are internal
+            History = order.History.OrderBy(h => h.AtUtc).ThenBy(h => h.Id)
+                .Select(h => new OrderStatusChangeDto(h.Status.ToString(), h.AtUtc, ownerEmail is null ? h.ChangedBy : null))
+                .ToList()
         };
     }
 

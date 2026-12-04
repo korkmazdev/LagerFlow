@@ -71,4 +71,29 @@ public class OrderTests
     {
         Assert.Throws<DomainException>(() => Keyboard().Reserve(qty, Guid.NewGuid()));
     }
+
+    [Fact]
+    public void Every_status_change_is_kept_in_the_history()
+    {
+        var order = new Order("kunde@test.dk", OrderSource.Api);
+        order.AddLine(new Product("SKU-H", "Headset", 100m, 10), 1);
+
+        order.Place();
+        order.Confirm();
+        order.Cancel();
+
+        Assert.Equal([OrderStatus.Pending, OrderStatus.Confirmed, OrderStatus.Cancelled], order.History.Select(h => h.Status));
+    }
+
+    [Fact]
+    public void A_rejected_transition_leaves_no_trace_in_the_history()
+    {
+        var order = new Order("kunde@test.dk", OrderSource.Api);
+        order.AddLine(new Product("SKU-H", "Headset", 100m, 10), 1);
+        order.Place();
+
+        Assert.Throws<DomainException>(order.Ship); // not confirmed yet
+
+        Assert.Single(order.History);
+    }
 }

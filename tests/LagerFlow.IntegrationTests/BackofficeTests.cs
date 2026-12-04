@@ -47,6 +47,32 @@ public class BackofficeTests(ApiFactory factory)
     }
 
     [Fact]
+    public async Task Order_history_shows_who_moved_it_and_when_but_only_to_staff()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var sku = $"H-{Guid.NewGuid().ToString("N")[..8]}";
+        (await admin.PostAsJsonAsync("/api/products",
+            new CreateProductRequest(sku, "History test", 50m, 5, Location: "A-01-1"))).EnsureSuccessStatusCode();
+        var (user, email) = await factory.CreateUserClientAsync();
+
+        var order = (await (await user.PostAsJsonAsync("/api/orders", OrderOf(sku, 1)))
+            .Content.ReadFromJsonAsync<OrderDto>(Json))!;
+        (await admin.PostAsync($"/api/orders/{order.Id}/confirm", null)).EnsureSuccessStatusCode();
+        (await admin.PostAsync($"/api/orders/{order.Id}/ship", null)).EnsureSuccessStatusCode();
+
+        var staffView = (await admin.GetFromJsonAsync<OrderDto>($"/api/orders/{order.Id}", Json))!;
+        Assert.Equal(["Pending", "Confirmed", "Shipped"], staffView.History!.Select(h => h.Status));
+        Assert.Equal([email, ApiFactory.AdminEmail, ApiFactory.AdminEmail], staffView.History!.Select(h => h.ChangedBy));
+        Assert.Equal("A-01-1", staffView.Lines.Single().Location);
+
+        // the customer sees the same steps, but not which employee did them, nor where it sits in the warehouse
+        var customerView = (await user.GetFromJsonAsync<OrderDto>($"/api/orders/{order.Id}", Json))!;
+        Assert.Equal(3, customerView.History!.Count);
+        Assert.All(customerView.History!, h => Assert.Null(h.ChangedBy));
+        Assert.All(customerView.Lines, l => Assert.Null(l.Location));
+    }
+
+    [Fact]
     public async Task Normal_users_cannot_see_stock_history_or_dashboard()
     {
         var admin = await factory.CreateAdminClientAsync();

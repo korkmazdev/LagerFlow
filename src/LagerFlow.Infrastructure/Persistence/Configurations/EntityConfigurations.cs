@@ -47,6 +47,20 @@ internal class OrderConfiguration : IEntityTypeConfiguration<Order>
 
         b.HasMany(o => o.Lines).WithOne().HasForeignKey("OrderId").OnDelete(DeleteBehavior.Cascade);
         b.Navigation(o => o.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        b.HasMany(o => o.History).WithOne().HasForeignKey("OrderId").IsRequired().OnDelete(DeleteBehavior.Cascade);
+        b.Navigation(o => o.History).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}
+
+internal class OrderStatusChangeConfiguration : IEntityTypeConfiguration<OrderStatusChange>
+{
+    public void Configure(EntityTypeBuilder<OrderStatusChange> b)
+    {
+        b.ToTable("OrderStatusChanges");
+        b.HasKey(c => c.Id);
+        b.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(c => c.ChangedBy).HasMaxLength(256);
     }
 }
 
