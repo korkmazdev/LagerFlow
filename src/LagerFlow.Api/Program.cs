@@ -48,7 +48,8 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.ForwardLimit = 1;
+    // 1 behind nginx in docker compose; 2 in Azure (ingress -> nginx -> ingress -> api)
+    o.ForwardLimit = builder.Configuration.GetValue("ForwardedHeaders:ForwardLimit", 1);
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
     foreach (var cidr in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
@@ -65,13 +66,17 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
-    await app.Services.ApplyMigrationsAndSeedAsync(app.Configuration);
 }
 else
 {
     app.UseHsts();
     app.UseHttpsRedirection();
 }
+
+// Development always migrates. Elsewhere only when asked: fine for the single-instance demo in
+// Azure, but with several instances you'd rather run a migration bundle from the pipeline.
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+    await app.Services.ApplyMigrationsAndSeedAsync(app.Configuration);
 
 app.UseSerilogRequestLogging();
 app.UseCors(CorsExtensions.PolicyName);
