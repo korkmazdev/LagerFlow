@@ -9,8 +9,8 @@ end to end: from domain model to Docker and CI.
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 
 **Tech stack:** C# · .NET 10 · ASP.NET Core Web API · EF Core · SQL Server · OData · JWT ·
-FluentValidation · Serilog · Polly (Http.Resilience) · xUnit · Testcontainers · Angular 22 · TypeScript ·
-Docker · nginx · GitHub Actions
+RabbitMQ · Redis (HybridCache) · OpenTelemetry · FluentValidation · Serilog · Polly (Http.Resilience) ·
+xUnit · Testcontainers · Angular 22 · TypeScript · Vitest · Docker · nginx · GitHub Actions
 
 ![Admin overview](docs/images/dashboard-overview.png)
 
@@ -41,18 +41,24 @@ flowchart LR
     Browser[Angular dashboard] --> Nginx[nginx]
     Nginx -->|/api, /odata| Api[LagerFlow.Api]
     Client[Swagger / other clients] -->|JWT| Api
-    Api --> Db[(SQL Server)]
+    Api -->|data + outbox, one transaction| Db[(SQL Server)]
+    Api <--> Cache[(Redis)]
     Worker[LagerFlow.Worker] -->|poll + ack, API key| Erp[ERP - FakeErp]
     Worker --> Db
+    Worker -->|publish outbox| Mq[[RabbitMQ]]
+    Mq -->|consume| Worker
+    Worker <--> Cache
+    Api -. OTLP .-> Otel[Aspire dashboard]
+    Worker -. OTLP .-> Otel
 ```
 
 ```
 src/
   LagerFlow.Domain          entities + business rules, no dependencies
   LagerFlow.Application     use cases (services), DTOs, validation
-  LagerFlow.Infrastructure  EF Core, SQL Server, JWT, password hashing
+  LagerFlow.Infrastructure  EF Core, SQL Server, JWT, outbox + RabbitMQ, cache, OpenTelemetry
   LagerFlow.Api             ASP.NET Core controllers, auth, OData, middleware
-  LagerFlow.Worker          ERP import background service
+  LagerFlow.Worker          ERP import, outbox publisher, event consumers
 web/                        Angular dashboard (served by nginx in Docker)
 tools/
   LagerFlow.FakeErp         fake external system for local dev
@@ -82,6 +88,31 @@ Orders that break a business rule (out of stock, unknown SKU) go to a **dead-let
 blocking the queue. Admins see them on the Integration page and can retry after restocking, or dismiss them. HTTP calls go through
 `Microsoft.Extensions.Http.Resilience` (retry with backoff, timeout, circuit breaker).
 
+**Events without losing or inventing any (transactional outbox).** Order and stock changes raise
+domain events (`order.placed`, `order.shipped`, `stock.low`, ...). They are written to an `OutboxMessages`
+table *in the same transaction* as the change, and the worker publishes them to a RabbitMQ topic
+exchange with publisher confirms. Publishing straight from the request can't be made atomic with the
+SQL commit: you'd either lose events when the broker is down or announce changes that were rolled back.
+The publisher claims rows with `UPDLOCK, READPAST`, so several workers can run side by side.
+Delivery is at-least-once, so consumers dedupe on the message id (`ProcessedMessages`, saved in the
+same transaction as the handler's work), retry a few times and then dead-letter. The first consumer turns
+events into (simulated) customer emails and low-stock alerts, shown as an activity feed for staff.
+There's an integration test that runs the whole pipeline against a real RabbitMQ in Testcontainers.
+
+**One trace from click to consumer (OpenTelemetry).** The API and worker export traces, metrics and
+logs over OTLP (the Aspire dashboard in docker-compose shows them). The trace context is stored with the
+outbox row and sent as a `traceparent` header, so a single trace shows the HTTP request, the SQL
+transaction, the RabbitMQ publish and the consumer's SQL in the worker:
+
+![Distributed trace](docs/images/distributed-trace.png)
+
+Business metrics too: orders and revenue by source, stock concurrency conflicts, outbox lag.
+
+**Caching that stays correct.** The overview's aggregate queries are cached with `HybridCache`
+(in-memory L1 + Redis L2, with stampede protection), ~800 ms cold vs. single-digit ms warm. Invalidation
+isn't left to each endpoint: `AppDbContext` clears the cache tag after any save that touches orders,
+products or failed imports. A test checks the dashboard is up to date right after an order.
+
 **Security.** See [SECURITY.md](SECURITY.md) for the full list. In short: JWT auth with every
 endpoint locked down by default, roles, per-user data access, rate limiting and lockout on login,
 PBKDF2 password hashing, input validation, security headers, no secrets in the repo, and
@@ -97,6 +128,8 @@ docker compose up --build
 ```
 
 - Dashboard: http://localhost:4200
+- Traces, metrics, logs (Aspire dashboard): http://localhost:18888
+- RabbitMQ management: http://localhost:15672 (user `lagerflow`, `RABBITMQ_PASSWORD` from `.env`)
 - Swagger: http://localhost:8080/swagger
 - Health: http://localhost:8080/health
 - Log in as the seeded admin: `admin@lagerflow.local` / the `ADMIN_PASSWORD` from `.env`,
@@ -116,10 +149,13 @@ npx ng serve      # http://localhost:4200, proxies /api and /odata to localhost:
 ### Tests
 
 ```bash
-dotnet test
+dotnet test                        # unit + integration
+cd web && npx ng test --watch=false  # frontend (Vitest)
 ```
 
-The integration tests start SQL Server in a container, so Docker needs to be running.
+The integration tests start SQL Server and RabbitMQ in containers, so Docker needs to be running.
+The frontend tests cover the risky client-side auth logic: refresh-and-retry on 401, one shared
+refresh for parallel requests (a second one would trip the API's token reuse detection), and the 2FA login step.
 
 ## Authentication & roles
 
@@ -169,6 +205,6 @@ See [SECURITY.md](SECURITY.md) for details.
 ## What I'd do next
 
 - Require 2FA for staff roles (policy instead of opt-in)
-- Outbox pattern if the API had to publish events to other systems
-- Frontend tests (component tests + a Playwright smoke test)
+- Playwright end-to-end smoke test in CI
+- Real email delivery behind the notification consumer (and a second consumer, e.g. ERP status sync)
 - Deploy to Azure (App Service + Azure SQL + Key Vault for secrets)
