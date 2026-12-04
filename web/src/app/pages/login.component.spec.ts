@@ -8,6 +8,7 @@ describe('LoginComponent', () => {
   let backend: HttpTestingController;
 
   beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
@@ -56,6 +57,7 @@ describe('LoginComponent', () => {
       { status: 401, statusText: 'Unauthorized' });
     await fixture.whenStable();
 
-    expect((fixture.nativeElement as HTMLElement).querySelector('.error')?.textContent).toContain('Invalid email or password.');
+    // the API's English message is shown in Danish
+    expect((fixture.nativeElement as HTMLElement).querySelector('.error')?.textContent).toContain('Forkert e-mail eller adgangskode.');
   });
 });
