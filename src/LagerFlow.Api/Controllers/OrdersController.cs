@@ -26,12 +26,26 @@ public class OrdersController(OrderService orders, DashboardService dashboard) :
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<OrderDto>>> List(
-        [FromQuery] OrderStatus? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
-        CancellationToken ct = default)
+        [FromQuery] OrderStatus? status, [FromQuery] string? search, [FromQuery] OrderSource? source,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
     {
         var email = CanProcessAll ? null : CurrentEmail;
-        return Ok(await orders.ListAsync(email, status, page, pageSize, ct));
+        if (search?.Length > 100) search = search[..100];
+        return Ok(await orders.ListAsync(email, status, page, pageSize, ct, search, source));
     }
+
+    /// <summary>One pick list for all confirmed orders, sorted by warehouse location.</summary>
+    [HttpGet("pick-list")]
+    [Authorize(Policy = Policies.OrdersProcess)]
+    public async Task<ActionResult<PickList>> PickList([FromServices] PickListService pickLists, CancellationToken ct) =>
+        Ok(await pickLists.ForConfirmedOrdersAsync(ct));
+
+    public record BatchRequest(List<Guid> Ids);
+
+    [HttpPost("confirm")]
+    [Authorize(Policy = Policies.OrdersProcess)]
+    public async Task<ActionResult<IReadOnlyList<OrderService.BatchResult>>> ConfirmMany(BatchRequest req, CancellationToken ct) =>
+        Ok(await orders.ConfirmManyAsync(req.Ids, ct));
 
     /// <summary>Order counts per status - all orders for admins, own orders for users.</summary>
     [HttpGet("stats")]

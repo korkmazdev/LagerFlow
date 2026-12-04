@@ -9,7 +9,7 @@ public record OrderStatsDto(int Total, int Pending, int Confirmed, int Shipped, 
 
 public record DailyOrdersDto(DateOnly Date, int Orders, decimal Revenue);
 
-public record LowStockDto(Guid Id, string Sku, string Name, int StockQuantity);
+public record LowStockDto(Guid Id, string Sku, string Name, int StockQuantity, int ReorderPoint);
 
 public record DashboardDto(
     OrderStatsDto Orders,
@@ -103,10 +103,10 @@ public class DashboardService(IAppDbContext db, HybridCache cache, TimeProvider 
         }).ToList();
 
         var lowStock = await db.Products.AsNoTracking()
-            .Where(p => p.StockQuantity < LowStockThreshold)
+            .Where(p => p.StockQuantity < p.ReorderPoint)
             .OrderBy(p => p.StockQuantity).ThenBy(p => p.Name)
             .Take(10)
-            .Select(p => new LowStockDto(p.Id, p.Sku, p.Name, p.StockQuantity))
+            .Select(p => new LowStockDto(p.Id, p.Sku, p.Name, p.StockQuantity, p.ReorderPoint))
             .ToListAsync(ct);
 
         var openFailures = await db.FailedErpImports.CountAsync(f => f.ResolvedAtUtc == null, ct);

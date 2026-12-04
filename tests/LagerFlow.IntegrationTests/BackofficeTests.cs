@@ -146,4 +146,81 @@ public class BackofficeTests(ApiFactory factory)
         var after = await admin.GetFromJsonAsync<DashboardDto>("/api/dashboard", Json);
         Assert.True(after!.Orders.Total > before.Orders.Total);
     }
+
+    private static async Task<ProductDto> CreateAtAsync(HttpClient admin, string location, int stock = 50)
+    {
+        var sku = $"P-{Guid.NewGuid().ToString("N")[..8]}";
+        var res = await admin.PostAsJsonAsync("/api/products",
+            new CreateProductRequest(sku, "Pick test", 10m, stock, "cables", location, 5));
+        res.EnsureSuccessStatusCode();
+        return (await res.Content.ReadFromJsonAsync<ProductDto>())!;
+    }
+
+    [Fact]
+    public async Task Pick_list_sums_confirmed_orders_and_sorts_by_location()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var shelfZ = await CreateAtAsync(admin, "Z-09-2");
+        var shelfY = await CreateAtAsync(admin, "Y-01-1");
+        var (user, _) = await factory.CreateUserClientAsync();
+
+        // two orders for the same product + one for the other, all confirmed
+        var ids = new List<Guid>();
+        foreach (var (sku, qty) in new[] { (shelfZ.Sku, 2), (shelfZ.Sku, 3), (shelfY.Sku, 1) })
+        {
+            var order = await (await user.PostAsJsonAsync("/api/orders", OrderOf(sku, qty))).Content.ReadFromJsonAsync<OrderDto>(Json);
+            ids.Add(order!.Id);
+        }
+        (await admin.PostAsJsonAsync("/api/orders/confirm", new { ids })).EnsureSuccessStatusCode();
+
+        var pickList = await admin.GetFromJsonAsync<PickList>("/api/orders/pick-list", Json);
+        var ours = pickList!.Lines.Where(l => l.Sku == shelfZ.Sku || l.Sku == shelfY.Sku).ToList();
+
+        Assert.Equal([shelfY.Sku, shelfZ.Sku], ours.Select(l => l.Sku)); // Y-01-1 before Z-09-2
+        Assert.Equal(5, ours[1].Quantity);  // 2 + 3 summed
+        Assert.Equal(2, ours[1].OrderCount);
+    }
+
+    [Fact]
+    public async Task Batch_confirm_reports_failures_per_order_without_stopping()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 20);
+        var (user, _) = await factory.CreateUserClientAsync();
+        var ok = await (await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 1))).Content.ReadFromJsonAsync<OrderDto>(Json);
+        var cancelled = await (await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 1))).Content.ReadFromJsonAsync<OrderDto>(Json);
+        await user.PostAsync($"/api/orders/{cancelled!.Id}/cancel", null);
+
+        var results = await (await admin.PostAsJsonAsync("/api/orders/confirm", new { ids = new[] { cancelled.Id, ok!.Id } }))
+            .Content.ReadFromJsonAsync<List<OrderService.BatchResult>>(Json);
+
+        Assert.False(results!.Single(r => r.Id == cancelled.Id).Succeeded);
+        Assert.True(results!.Single(r => r.Id == ok.Id).Succeeded);
+    }
+
+    [Fact]
+    public async Task Orders_can_be_searched_by_customer_or_order_number()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 10);
+        var (user, email) = await factory.CreateUserClientAsync();
+        var order = await (await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 1))).Content.ReadFromJsonAsync<OrderDto>(Json);
+
+        var byEmail = await admin.GetFromJsonAsync<PagedResultDto>($"/api/orders?search={email[..12]}", Json);
+        var byNumber = await admin.GetFromJsonAsync<PagedResultDto>($"/api/orders?search=%23{order!.Id.ToString()[..8]}", Json);
+
+        Assert.Contains(byEmail!.Items, o => o.Id == order.Id);
+        Assert.Contains(byNumber!.Items, o => o.Id == order.Id);
+    }
+
+    private sealed record PagedResultDto(List<OrderDto> Items);
+
+    [Fact]
+    public async Task Invalid_location_is_rejected()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var res = await admin.PostAsJsonAsync("/api/products",
+            new CreateProductRequest($"L-{Guid.NewGuid().ToString("N")[..6]}", "Bad", 1m, 1, "cables", "shelf 4"));
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
 }

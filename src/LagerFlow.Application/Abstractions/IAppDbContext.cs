@@ -12,6 +12,8 @@ namespace LagerFlow.Application.Abstractions;
 // Application layer testable without depending on Infrastructure.
 public interface IAppDbContext
 {
+    Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker ChangeTracker { get; }
+
     DbSet<Product> Products { get; }
     DbSet<Order> Orders { get; }
     DbSet<AppUser> Users { get; }

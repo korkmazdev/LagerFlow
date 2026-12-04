@@ -15,6 +15,7 @@ public static class DependencyInjection
     {
         services.AddScoped<ProductService>();
         services.AddScoped<OrderService>();
+        services.AddScoped<PickListService>();
         services.AddScoped<AuthService>();
         services.AddScoped<MfaService>();
         services.AddScoped<StockHistoryService>();

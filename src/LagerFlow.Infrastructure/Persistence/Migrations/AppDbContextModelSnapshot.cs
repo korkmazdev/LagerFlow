@@ -189,6 +189,19 @@ namespace LagerFlow.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -197,6 +210,9 @@ namespace LagerFlow.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("Price")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ReorderPoint")
+                        .HasColumnType("int");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -214,11 +230,15 @@ namespace LagerFlow.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Category");
+
                     b.HasIndex("Sku")
                         .IsUnique();
 
                     b.ToTable("Products", t =>
                         {
+                            t.HasCheckConstraint("CK_Products_ReorderPoint_NonNegative", "[ReorderPoint] >= 0");
+
                             t.HasCheckConstraint("CK_Products_Stock_NonNegative", "[StockQuantity] >= 0");
                         });
                 });

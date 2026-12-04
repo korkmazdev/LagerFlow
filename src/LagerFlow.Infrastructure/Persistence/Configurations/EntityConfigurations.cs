@@ -17,6 +17,11 @@ internal class ProductConfiguration : IEntityTypeConfiguration<Product>
         b.Property(p => p.Name).HasMaxLength(200).IsRequired();
         b.Property(p => p.Price).HasPrecision(18, 2);
         b.Property(p => p.RowVersion).IsRowVersion();
+        b.Property(p => p.Category).HasMaxLength(30);
+        b.Property(p => p.Description).HasMaxLength(1000);
+        b.Property(p => p.Location).HasMaxLength(10);
+        b.HasIndex(p => p.Category);
+        b.ToTable(t => t.HasCheckConstraint("CK_Products_ReorderPoint_NonNegative", "[ReorderPoint] >= 0"));
 
         // last line of defence if the domain check is ever bypassed
         b.ToTable(t => t.HasCheckConstraint("CK_Products_Stock_NonNegative", "[StockQuantity] >= 0"));

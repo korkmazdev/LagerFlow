@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LagerFlow.Application.Orders;
 
-public record OrderLineDto(string Sku, decimal UnitPrice, int Quantity);
+/// <summary>Name and location are looked up from the product (the line itself only keeps SKU + price).</summary>
+public record OrderLineDto(string Sku, decimal UnitPrice, int Quantity, string? Name = null, string? Location = null);
 
 public record OrderDto(
     Guid Id,
@@ -40,7 +41,8 @@ public class CreateOrderValidator : AbstractValidator<CreateOrderRequest>
 public class OrderService(IAppDbContext db)
 {
     public async Task<PagedResult<OrderDto>> ListAsync(
-        string? customerEmail, OrderStatus? status, int page, int pageSize, CancellationToken ct)
+        string? customerEmail, OrderStatus? status, int page, int pageSize, CancellationToken ct,
+        string? search = null, OrderSource? source = null)
     {
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100); // never let a client ask for the whole table
@@ -51,6 +53,16 @@ public class OrderService(IAppDbContext db)
             query = query.Where(o => o.CustomerEmail == customerEmail.ToLowerInvariant());
         if (status is not null)
             query = query.Where(o => o.Status == status);
+        if (source is not null)
+            query = query.Where(o => o.Source == source);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            // customer email, ERP order number, or the start of our own order id ("#22f1acd1" in the UI)
+            var term = search.Trim().TrimStart('#').ToLowerInvariant();
+            query = query.Where(o => o.CustomerEmail.Contains(term)
+                                     || (o.ExternalId != null && o.ExternalId.ToLower().Contains(term))
+                                     || o.Id.ToString().StartsWith(term));
+        }
 
         var total = await query.CountAsync(ct);
         var orders = await query
@@ -73,7 +85,42 @@ public class OrderService(IAppDbContext db)
         if (order is null || (ownerEmail is not null && order.CustomerEmail != ownerEmail.ToLowerInvariant()))
             throw new NotFoundException("Order", id);
 
-        return ToDto(order);
+        // add product name + warehouse location for the detail view / pick list
+        var productIds = order.Lines.Select(l => l.ProductId).ToList();
+        var products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => new { p.Name, p.Location }, ct);
+
+        var dto = ToDto(order);
+        return dto with
+        {
+            Lines = order.Lines.Select(l => new OrderLineDto(l.Sku, l.UnitPrice, l.Quantity,
+                products.GetValueOrDefault(l.ProductId)?.Name, products.GetValueOrDefault(l.ProductId)?.Location)).ToList()
+        };
+    }
+
+    public record BatchResult(Guid Id, bool Succeeded, string? Error);
+
+    /// <summary>
+    /// Confirm many orders in one go. Each order is its own transaction: one order that can't
+    /// be confirmed (already cancelled, say) shouldn't stop the other 49.
+    /// </summary>
+    public async Task<IReadOnlyList<BatchResult>> ConfirmManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        var results = new List<BatchResult>(ids.Count);
+        foreach (var id in ids.Distinct().Take(100))
+        {
+            try
+            {
+                await ConfirmAsync(id, ct);
+                results.Add(new BatchResult(id, true, null));
+            }
+            catch (Exception ex) when (ex is DomainException or NotFoundException or ConflictException)
+            {
+                db.ChangeTracker.Clear(); // don't let a failed order's tracked state leak into the next save
+                results.Add(new BatchResult(id, false, ex.Message));
+            }
+        }
+        return results;
     }
 
     public async Task<OrderDto> CreateAsync(
