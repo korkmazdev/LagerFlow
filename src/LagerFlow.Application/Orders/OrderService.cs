@@ -102,6 +102,10 @@ public class OrderService(IAppDbContext db)
 
         db.Orders.Add(order);
         await SaveHandlingConcurrencyAsync(ct);
+
+        var sourceTag = new KeyValuePair<string, object?>("source", source.ToString());
+        AppMetrics.OrdersPlaced.Add(1, sourceTag);
+        AppMetrics.Revenue.Add((double)order.Total, sourceTag);
         return ToDto(order);
     }
 
@@ -109,6 +113,7 @@ public class OrderService(IAppDbContext db)
     {
         var order = await LoadAsync(id, ct);
         order.Confirm();
+        AppMetrics.OrderTransitions.Add(1, new KeyValuePair<string, object?>("status", "Confirmed"));
         await SaveHandlingConcurrencyAsync(ct);
         return ToDto(order);
     }
@@ -117,6 +122,7 @@ public class OrderService(IAppDbContext db)
     {
         var order = await LoadAsync(id, ct);
         order.Ship();
+        AppMetrics.OrderTransitions.Add(1, new KeyValuePair<string, object?>("status", "Shipped"));
         await SaveHandlingConcurrencyAsync(ct);
         return ToDto(order);
     }
@@ -125,6 +131,7 @@ public class OrderService(IAppDbContext db)
     {
         var order = await LoadAsync(id, ct);
         order.Cancel();
+        AppMetrics.OrderTransitions.Add(1, new KeyValuePair<string, object?>("status", "Cancelled"));
 
         // give the reserved stock back
         var productIds = order.Lines.Select(l => l.ProductId).ToList();
@@ -150,6 +157,7 @@ public class OrderService(IAppDbContext db)
         {
             // Stock changed between read and write. Simplest correct thing is
             // to let the client retry rather than silently overselling.
+            AppMetrics.StockConflicts.Add(1);
             throw new ConflictException("Stock was updated by another request. Please try again.");
         }
     }
