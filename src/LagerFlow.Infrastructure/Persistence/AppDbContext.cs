@@ -1,8 +1,13 @@
 using LagerFlow.Application.Abstractions;
+using System.Diagnostics;
+using System.Text.Json;
+using LagerFlow.Domain.Common;
 using LagerFlow.Domain.Integration;
+using LagerFlow.Domain.Notifications;
 using LagerFlow.Domain.Orders;
 using LagerFlow.Domain.Products;
 using LagerFlow.Domain.Users;
+using LagerFlow.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -19,6 +24,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
     public DbSet<MfaRecoveryCode> MfaRecoveryCodes => Set<MfaRecoveryCode>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+
+    // infrastructure-only tables, not exposed through IAppDbContext
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+    public DbSet<ProcessedMessage> ProcessedMessages => Set<ProcessedMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,8 +51,31 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
         foreach (var entry in ChangeTracker.Entries<StockMovement>().Where(e => e.State == EntityState.Added))
             entry.Entity.SetCreatedBy(currentUser.Name);
 
+        WriteDomainEventsToOutbox();
         return base.SaveChangesAsync(ct);
     }
+
+    private void WriteDomainEventsToOutbox()
+    {
+        var aggregates = ChangeTracker.Entries<AggregateRoot>()
+            .Select(e => e.Entity)
+            .Where(a => a.DomainEvents.Count > 0)
+            .ToList();
+
+        var traceParent = Activity.Current?.Id; // W3C format, e.g. 00-<trace>-<span>-01
+        foreach (var aggregate in aggregates)
+        {
+            foreach (var e in aggregate.DomainEvents)
+            {
+                var type = (string)e.GetType().GetProperty(nameof(IDomainEvent.EventType))!.GetValue(null)!;
+                OutboxMessages.Add(new OutboxMessage(type, JsonSerializer.Serialize(e, e.GetType(), JsonOptions),
+                    DateTime.UtcNow, traceParent));
+            }
+            aggregate.ClearDomainEvents();
+        }
+    }
+
+    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private class UtcConverter() : ValueConverter<DateTime, DateTime>(
         v => v.ToUniversalTime(),

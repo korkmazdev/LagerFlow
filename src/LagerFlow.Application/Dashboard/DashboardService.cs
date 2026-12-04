@@ -20,7 +20,7 @@ public record DashboardDto(
 
 public class DashboardService(IAppDbContext db, TimeProvider clock)
 {
-    public const int LowStockThreshold = 10;
+    public const int LowStockThreshold = Domain.Products.Product.LowStockThreshold;
 
     // Revenue = confirmed + shipped. Pending orders might still be cancelled.
     private static readonly OrderStatus[] Billable = [OrderStatus.Confirmed, OrderStatus.Shipped];

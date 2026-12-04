@@ -20,6 +20,7 @@ public interface IAppDbContext
     DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<SecurityEvent> SecurityEvents { get; }
     DbSet<MfaRecoveryCode> MfaRecoveryCodes { get; }
+    DbSet<Domain.Notifications.Notification> Notifications { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);
 }
