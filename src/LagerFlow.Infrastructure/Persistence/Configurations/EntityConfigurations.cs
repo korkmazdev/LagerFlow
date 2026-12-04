@@ -143,3 +143,46 @@ internal class SecurityEventConfiguration : IEntityTypeConfiguration<SecurityEve
         b.HasIndex(e => e.Email);
     }
 }
+
+internal class OutboxMessageConfiguration : IEntityTypeConfiguration<Messaging.OutboxMessage>
+{
+    public void Configure(EntityTypeBuilder<Messaging.OutboxMessage> b)
+    {
+        b.ToTable("OutboxMessages");
+        b.HasKey(m => m.Id);
+        b.Property(m => m.Type).HasMaxLength(100).IsRequired();
+        b.Property(m => m.Payload).IsRequired();
+        b.Property(m => m.TraceParent).HasMaxLength(64);
+        b.Property(m => m.LastError).HasMaxLength(1000);
+        // the publisher's query: unprocessed, oldest first. Filtered, so it stays tiny
+        // no matter how many processed rows pile up.
+        b.HasIndex(m => m.OccurredAtUtc).HasFilter("[ProcessedAtUtc] IS NULL");
+    }
+}
+
+internal class ProcessedMessageConfiguration : IEntityTypeConfiguration<Messaging.ProcessedMessage>
+{
+    public void Configure(EntityTypeBuilder<Messaging.ProcessedMessage> b)
+    {
+        b.ToTable("ProcessedMessages");
+        // composite key: the same message may be handled by several different consumers
+        b.HasKey(m => new { m.MessageId, m.Consumer });
+        b.Property(m => m.Consumer).HasMaxLength(100);
+    }
+}
+
+internal class NotificationConfiguration : IEntityTypeConfiguration<Domain.Notifications.Notification>
+{
+    public void Configure(EntityTypeBuilder<Domain.Notifications.Notification> b)
+    {
+        b.ToTable("Notifications");
+        b.HasKey(n => n.Id);
+        b.Property(n => n.Id).UseIdentityColumn();
+        b.Property(n => n.Kind).HasConversion<string>().HasMaxLength(20);
+        b.Property(n => n.Recipient).HasMaxLength(256);
+        b.Property(n => n.Title).HasMaxLength(200).IsRequired();
+        b.Property(n => n.Message).HasMaxLength(1000).IsRequired();
+        b.Property(n => n.EventType).HasMaxLength(100).IsRequired();
+        b.HasIndex(n => n.CreatedAtUtc);
+    }
+}

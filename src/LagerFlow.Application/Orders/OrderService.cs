@@ -98,6 +98,7 @@ public class OrderService(IAppDbContext db)
         var order = new Order(req.CustomerEmail, source, externalId);
         foreach (var line in req.Lines)
             order.AddLine(products[line.Sku.Trim().ToUpperInvariant()], line.Quantity);
+        order.Place();
 
         db.Orders.Add(order);
         await SaveHandlingConcurrencyAsync(ct);

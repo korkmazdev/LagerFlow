@@ -21,6 +21,8 @@ public static class DependencyInjection
         services.AddScoped<DashboardService>();
         services.AddScoped<FailedImportService>();
         services.AddScoped<UserAdminService>();
+        services.AddScoped<Notifications.NotificationQueries>();
+        services.AddScoped<Notifications.NotificationHandler>();
         services.AddSingleton(TimeProvider.System);
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
         return services;

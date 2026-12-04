@@ -9,7 +9,8 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.Services
     .AddApplication()
-    .AddInfrastructure(builder.Configuration);
+    .AddInfrastructure(builder.Configuration)
+    .AddMessaging(builder.Configuration);
 
 builder.Services.AddSingleton<ICurrentUser, WorkerCurrentUser>();
 

@@ -1,4 +1,6 @@
 using LagerFlow.Application.Abstractions;
+using LagerFlow.Application.Notifications;
+using LagerFlow.Infrastructure.Messaging;
 using LagerFlow.Infrastructure.Persistence;
 using LagerFlow.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -37,6 +39,23 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<ISecretProtector, AesGcmSecretProtector>();
+        return services;
+    }
+
+    /// <summary>
+    /// Outbox publisher + event consumers. Only the worker runs these - the API just writes
+    /// events to the outbox table, so it keeps working (and stays fast) when RabbitMQ is down.
+    /// </summary>
+    public static IServiceCollection AddMessaging(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddOptions<RabbitMqOptions>()
+            .Bind(config.GetSection(RabbitMqOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<RabbitMqConnection>();
+        services.AddHostedService<OutboxPublisher>();
+
+        services.AddHostedService<EventConsumer<NotificationHandler>>();
         return services;
     }
 }

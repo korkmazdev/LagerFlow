@@ -2,8 +2,10 @@ using LagerFlow.Domain.Common;
 
 namespace LagerFlow.Domain.Products;
 
-public class Product
+public class Product : AggregateRoot
 {
+    public const int LowStockThreshold = 10;
+
     private readonly List<StockMovement> _movements = [];
 
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -63,8 +65,13 @@ public class Product
         if (quantity > StockQuantity)
             throw new DomainException($"Not enough stock for {Sku}. Requested {quantity}, available {StockQuantity}.");
 
+        var before = StockQuantity;
         StockQuantity -= quantity;
         Record(-quantity, StockMovementReason.OrderReserved, orderId);
+
+        // only when crossing the line, otherwise every sale below 10 would alert again
+        if (before >= LowStockThreshold && StockQuantity < LowStockThreshold)
+            Raise(new StockLow(Id, Sku, Name, StockQuantity));
     }
 
     public void Release(int quantity, Guid orderId)

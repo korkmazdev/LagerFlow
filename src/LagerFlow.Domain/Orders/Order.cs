@@ -17,7 +17,7 @@ public enum OrderSource
     Erp = 1
 }
 
-public class Order
+public class Order : AggregateRoot
 {
     private readonly List<OrderLine> _lines = [];
 
@@ -60,17 +60,26 @@ public class Order
             _lines.Add(new OrderLine(product.Id, product.Sku, product.Price, quantity));
     }
 
+    /// <summary>Called once all lines are added - the order is now real.</summary>
+    public void Place()
+    {
+        if (_lines.Count == 0) throw new DomainException("An order needs at least one line.");
+        Raise(new OrderPlaced(Id, CustomerEmail, Total, Source.ToString()));
+    }
+
     public void Confirm()
     {
         if (Status != OrderStatus.Pending) throw new DomainException($"Cannot confirm an order that is {Status}.");
         if (_lines.Count == 0) throw new DomainException("Cannot confirm an empty order.");
         Status = OrderStatus.Confirmed;
+        Raise(new OrderConfirmed(Id, CustomerEmail));
     }
 
     public void Ship()
     {
         if (Status != OrderStatus.Confirmed) throw new DomainException("Only confirmed orders can be shipped.");
         Status = OrderStatus.Shipped;
+        Raise(new OrderShipped(Id, CustomerEmail));
     }
 
     /// <summary>Cancels the order. Caller must give back the stock (see OrderService).</summary>
@@ -79,6 +88,7 @@ public class Order
         if (Status is OrderStatus.Shipped or OrderStatus.Cancelled)
             throw new DomainException($"Cannot cancel an order that is {Status}.");
         Status = OrderStatus.Cancelled;
+        Raise(new OrderCancelled(Id, CustomerEmail));
     }
 }
 
