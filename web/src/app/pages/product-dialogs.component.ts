@@ -1,11 +1,12 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { CATEGORIES } from '../core/catalog';
 import { errorMessage } from '../core/error';
 import { IconComponent } from '../core/icon.component';
 import { Product } from '../core/models';
 
-/** Create a new product, or edit name/price of an existing one (admin only). */
+/** Create a new product, or edit an existing one (admin only). The SKU and stock are not editable here. */
 @Component({
   selector: 'app-product-form',
   imports: [FormsModule, IconComponent],
@@ -42,6 +43,29 @@ import { Product } from '../core/models';
               </label>
             }
           </div>
+          <label>
+            Kategori
+            <select name="category" [(ngModel)]="category">
+              @for (c of categories; track c.code) { <option [value]="c.code">{{ c.label }}</option> }
+            </select>
+          </label>
+          <div class="row2">
+            <label>
+              Placering
+              <input name="location" [(ngModel)]="location" maxlength="10" placeholder="A-01-1"
+                     pattern="[A-Za-z]-\\d{2}-\\d" />
+              <span class="hint">Gang-reol-hylde. Tom = ingen fast plads.</span>
+            </label>
+            <label>
+              Genbestillingspunkt
+              <input name="reorderPoint" type="number" min="0" step="1" [(ngModel)]="reorderPoint" required />
+              <span class="hint">Advar når beholdningen kommer under.</span>
+            </label>
+          </div>
+          <label>
+            Beskrivelse
+            <textarea name="description" rows="3" maxlength="1000" [(ngModel)]="description"></textarea>
+          </label>
         </div>
         <footer>
           <button type="button" class="ghost" (click)="closed.emit()">Annuller</button>
@@ -62,6 +86,11 @@ export class ProductFormComponent implements OnInit {
   name = '';
   price = 0;
   stock = 0;
+  category = 'other';
+  location = '';
+  reorderPoint = 10;
+  description = '';
+  readonly categories = CATEGORIES;
   busy = signal(false);
   error = signal('');
 
@@ -70,15 +99,28 @@ export class ProductFormComponent implements OnInit {
     if (p) {
       this.name = p.name;
       this.price = p.price;
+      this.category = p.category;
+      this.location = p.location ?? '';
+      this.reorderPoint = p.reorderPoint;
+      this.description = p.description ?? '';
     }
   }
 
   save() {
     this.busy.set(true);
     const p = this.product();
+    // location: an empty string means "clear it" on the API, so send it as typed
+    const details = {
+      name: this.name,
+      price: this.price,
+      category: this.category,
+      location: this.location.trim(),
+      reorderPoint: this.reorderPoint,
+      description: this.description.trim(),
+    };
     const request = p
-      ? this.http.put(`/api/products/${p.id}`, { name: this.name, price: this.price })
-      : this.http.post('/api/products', { sku: this.sku, name: this.name, price: this.price, initialStock: this.stock });
+      ? this.http.put(`/api/products/${p.id}`, details)
+      : this.http.post('/api/products', { ...details, sku: this.sku, initialStock: this.stock, location: details.location || null });
 
     request.subscribe({
       next: () => this.saved.emit(),
