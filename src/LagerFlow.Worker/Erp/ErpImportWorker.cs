@@ -44,9 +44,14 @@ public class ErpImportWorker(
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
+    public static readonly System.Diagnostics.ActivitySource Activity = new("LagerFlow.Erp");
+
     private async Task ImportBatchAsync(CancellationToken ct)
     {
+        // one root span per poll, so the HTTP call and the per-order SQL show up as one trace
+        using var activity = Activity.StartActivity("erp import");
         var pending = await erp.GetPendingOrdersAsync(ct);
+        activity?.SetTag("lagerflow.erp.pending", pending.Count);
         if (pending.Count == 0) return;
 
         logger.LogInformation("Found {Count} pending ERP orders", pending.Count);

@@ -30,6 +30,17 @@ services:
       retries: 10
       start_period: 20s
 
+  # OpenTelemetry backend for local dev: traces, metrics and structured logs in one UI.
+  # In production the same OTLP data would go to Azure Monitor / Grafana etc.
+  dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.1
+    environment:
+      # local only (bound to 127.0.0.1) - so no login screen; never expose it like this
+      DASHBOARD__FRONTEND__AUTHMODE: Unsecured
+      DASHBOARD__OTLP__AUTHMODE: Unsecured
+    ports:
+      - "127.0.0.1:18888:18888"   # UI
+
   api:
     build:
       context: .
@@ -43,6 +54,7 @@ services:
       Seed__AdminPassword: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       # trust X-Forwarded-For only from the docker network (where nginx runs)
       ForwardedHeaders__KnownNetworks__0: 172.16.0.0/12
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -78,6 +90,7 @@ services:
       RabbitMq__HostName: rabbitmq
       RabbitMq__UserName: lagerflow
       RabbitMq__Password: ${RABBITMQ_PASSWORD}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
     depends_on:
       rabbitmq:
         condition: service_healthy

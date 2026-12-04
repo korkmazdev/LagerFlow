@@ -1,6 +1,7 @@
 using LagerFlow.Application;
 using LagerFlow.Application.Abstractions;
 using LagerFlow.Infrastructure;
+using LagerFlow.Infrastructure.Observability;
 using LagerFlow.Worker;
 using LagerFlow.Worker.Erp;
 using Microsoft.Extensions.Options;
@@ -10,7 +11,8 @@ var builder = Host.CreateApplicationBuilder(args);
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
-    .AddMessaging(builder.Configuration);
+    .AddMessaging(builder.Configuration)
+    .AddTelemetry(builder.Logging, builder.Configuration, "lagerflow-worker");
 
 builder.Services.AddSingleton<ICurrentUser, WorkerCurrentUser>();
 

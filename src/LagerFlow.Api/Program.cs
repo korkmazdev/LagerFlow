@@ -4,13 +4,16 @@ using LagerFlow.Api.Security;
 using LagerFlow.Application.Abstractions;
 using LagerFlow.Application;
 using LagerFlow.Infrastructure;
+using LagerFlow.Infrastructure.Observability;
 using LagerFlow.Infrastructure.Persistence;
 using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration));
+// writeToProviders: Serilog events also reach the OpenTelemetry logger, so logs show up
+// next to the traces they belong to (same trace id) in the dashboard.
+builder.Host.UseSerilog((ctx, cfg) => cfg.ReadFrom.Configuration(ctx.Configuration), writeToProviders: true);
 
 // Don't advertise "Server: Kestrel" in every response.
 builder.WebHost.ConfigureKestrel(o =>
@@ -22,7 +25,8 @@ builder.WebHost.ConfigureKestrel(o =>
 builder.Services
     .AddApplication()
     .AddInfrastructure(builder.Configuration)
-    .AddTokenIssuing(builder.Configuration);
+    .AddTokenIssuing(builder.Configuration)
+    .AddTelemetry(builder.Logging, builder.Configuration, "lagerflow-api");
 
 builder.Services
     .AddApiControllers()

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry;
 using RabbitMQ.Client;
 
 namespace LagerFlow.Infrastructure.Messaging;
@@ -56,14 +57,26 @@ public class OutboxPublisher(
 
             // UPDLOCK + READPAST: rows are locked for this transaction and skipped by others,
             // so two worker instances can run side by side without sending an event twice.
-            var batch = await db.OutboxMessages
-                .FromSql($"""
-                    SELECT TOP ({BatchSize}) * FROM OutboxMessages WITH (UPDLOCK, ROWLOCK, READPAST)
-                    WHERE ProcessedAtUtc IS NULL AND Attempts < {MaxAttempts}
-                    ORDER BY OccurredAtUtc
-                    """)
-                .ToListAsync(ct);
+            List<OutboxMessage> batch;
+            // The poll runs every 2 s and is almost always empty - tracing it would bury the
+            // interesting traces under thousands of one-span "SELECT OutboxMessages" traces.
+            using (SuppressInstrumentationScope.Begin())
+            {
+                batch = await db.OutboxMessages
+                    .FromSql($"""
+                        SELECT TOP ({BatchSize}) * FROM OutboxMessages WITH (UPDLOCK, ROWLOCK, READPAST)
+                        WHERE ProcessedAtUtc IS NULL AND Attempts < {MaxAttempts}
+                        ORDER BY OccurredAtUtc
+                        """)
+                    .ToListAsync(ct);
+            }
             if (batch.Count == 0) return 0;
+
+            // one span for the batch (covers the UPDATE at the end); each message's publish span
+            // below hangs off the request that raised it instead, so the business trace stays whole
+            using var batchActivity = MessagingTelemetry.Source.StartActivity("outbox publish batch", ActivityKind.Internal,
+                parentContext: default, links: batch.Select(m => new ActivityLink(MessagingTelemetry.ParentFrom(m.TraceParent))));
+            batchActivity?.SetTag("lagerflow.outbox.batch_size", batch.Count);
 
             var connection = await rabbit.GetAsync(ct);
             // publisher confirms: BasicPublishAsync only returns once the broker has the message
