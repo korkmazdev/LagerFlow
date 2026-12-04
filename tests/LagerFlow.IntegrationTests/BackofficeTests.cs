@@ -127,4 +127,23 @@ public class BackofficeTests(ApiFactory factory)
         Assert.Equal(HttpStatusCode.NotFound,
             (await admin.PostAsync($"/api/integration/failed-imports/{failure.Id}/retry", null)).StatusCode);
     }
+
+    [Fact]
+    public async Task Cached_dashboard_is_invalidated_when_an_order_is_placed()
+    {
+        var admin = await factory.CreateAdminClientAsync();
+        var product = await CreateProductAsync(admin, stock: 50);
+
+        // first read fills the cache
+        var before = await admin.GetFromJsonAsync<DashboardDto>("/api/dashboard", Json);
+        var cached = await admin.GetFromJsonAsync<DashboardDto>("/api/dashboard", Json);
+        Assert.Equal(before!.Orders.Total, cached!.Orders.Total);
+
+        var (user, _) = await factory.CreateUserClientAsync();
+        (await user.PostAsJsonAsync("/api/orders", OrderOf(product.Sku, 1))).EnsureSuccessStatusCode();
+
+        // without invalidation this would still be the cached number for up to 5 minutes
+        var after = await admin.GetFromJsonAsync<DashboardDto>("/api/dashboard", Json);
+        Assert.True(after!.Orders.Total > before.Orders.Total);
+    }
 }
